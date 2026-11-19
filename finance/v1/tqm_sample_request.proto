@@ -30,9 +30,9 @@ import "google/api/annotations.proto";
 enum TqmSampleRequestType {
   // Unspecified — "no filter" in list requests.
   TQM_SAMPLE_REQUEST_TYPE_UNSPECIFIED = 0;
-  // Color development (detail = ColorDetail).
+  // Color development (detail = TqmSampleColorDetail).
   TQM_SAMPLE_REQUEST_TYPE_COLOR = 1;
-  // Sample (market advice, detail = AdviceDetail).
+  // Sample (market advice, detail = TqmSampleAdviceDetail).
   TQM_SAMPLE_REQUEST_TYPE_SAMPLE = 2;
 }
 
@@ -68,10 +68,10 @@ enum TqmSampleRequestStatus {
 // ENTITIES
 // =============================================================================
 
-// ColorDetail is the COLOR-specific part of a request (legacy TQMCDM04):
+// TqmSampleColorDetail is the COLOR-specific part of a request (legacy TQMCDM04):
 // customer spec and MGT spec side by side, plus reference, priority,
 // potential, and notes. Also used as input on Create/Update (replaced whole).
-message ColorDetail {
+message TqmSampleColorDetail {
   // Product description.
   string product = 1 [(buf.validate.field).string.max_len = 200];
   // Sample form (lookup SAMPLE_FORM, e.g. POM_POM, STRIP, SHADE_CARD).
@@ -128,10 +128,10 @@ message ColorDetail {
   string shade_name = 27 [(buf.validate.field).string.max_len = 300];
 }
 
-// AdviceItem is one product line of a SAMPLE request (legacy MGT_SMA_ITEM),
+// TqmSampleAdviceItem is one product line of a SAMPLE request (legacy MGT_SMA_ITEM),
 // with the K7 technical properties (legacy MGT_SMA_ITEM_DETAIL). Measured
 // properties are free strings because legacy values carry units and ranges.
-message AdviceItem {
+message TqmSampleAdviceItem {
   // Item id. Output; on Update, > 0 keeps an existing item, 0 adds a new one,
   // and existing items left out are removed. Ids stay stable so later phases
   // (feedback, costing) can reference an item.
@@ -211,9 +211,9 @@ message AdviceItem {
   string twist_per_m = 36 [(buf.validate.field).string.max_len = 50];
 }
 
-// AdviceDetail is the SAMPLE-specific part of a request (legacy MGT_SMA_HEAD):
+// TqmSampleAdviceDetail is the SAMPLE-specific part of a request (legacy MGT_SMA_HEAD):
 // shipping header plus items. Also used as input on Create/Update.
-message AdviceDetail {
+message TqmSampleAdviceDetail {
   // Issuing department, free text (legacy SMAH_DEPT: TQM, TQM/TWT, TQM/TFO).
   string dept = 1 [(buf.validate.field).string.max_len = 30];
   // Agent name.
@@ -247,11 +247,11 @@ message AdviceDetail {
   // Remarks.
   string remarks = 11 [(buf.validate.field).string.max_len = 4000];
   // Product lines.
-  repeated AdviceItem items = 21 [(buf.validate.field).repeated.max_items = 200];
+  repeated TqmSampleAdviceItem items = 21 [(buf.validate.field).repeated.max_items = 200];
 }
 
-// DevelopmentRequest is a TQM Sample development request (COLOR or SAMPLE).
-message DevelopmentRequest {
+// TqmSampleRequest is a TQM Sample development request (COLOR or SAMPLE).
+message TqmSampleRequest {
   // Numeric primary key.
   int64 request_id = 1;
   // COLOR or SAMPLE. Fixed at creation (derived from the detail set on Create).
@@ -289,14 +289,14 @@ message DevelopmentRequest {
   // Type-specific detail; matches type.
   oneof detail {
     // COLOR detail.
-    ColorDetail color = 21;
+    TqmSampleColorDetail color = 21;
     // SAMPLE detail.
-    AdviceDetail advice = 22;
+    TqmSampleAdviceDetail advice = 22;
   }
 }
 
-// DevelopmentRequestHistoryEntry records one status transition.
-message DevelopmentRequestHistoryEntry {
+// TqmSampleRequestHistoryEntry records one status transition.
+message TqmSampleRequestHistoryEntry {
   // Numeric primary key.
   int64 history_id = 1;
   // Request id.
@@ -324,10 +324,10 @@ message DevelopmentRequestHistoryEntry {
 // CRUD
 // =============================================================================
 
-// CreateRequestRequest creates a DRAFT request. The type is derived from the
+// CreateTqmSampleRequestRequest creates a DRAFT request. The type is derived from the
 // detail that is set. request_no is never accepted (K5); requester is the
 // caller. parent_id / source_* are set only by dedicated actions (later phases).
-message CreateRequestRequest {
+message CreateTqmSampleRequestRequest {
   // Customer code from the finance customer master. Empty = prospect.
   string customer_code = 1 [(buf.validate.field).string.max_len = 30];
   // Customer name (master snapshot or prospect name).
@@ -339,33 +339,33 @@ message CreateRequestRequest {
   oneof detail {
     option (buf.validate.oneof).required = true;
     // Creates a COLOR request.
-    ColorDetail color = 21;
+    TqmSampleColorDetail color = 21;
     // Creates a SAMPLE request.
-    AdviceDetail advice = 22;
+    TqmSampleAdviceDetail advice = 22;
   }
 }
 
-// CreateRequestResponse is the response for creating a request.
-message CreateRequestResponse {
+// CreateTqmSampleRequestResponse is the response for creating a request.
+message CreateTqmSampleRequestResponse {
   common.v1.BaseResponse base = 1;
-  DevelopmentRequest data = 2;
+  TqmSampleRequest data = 2;
 }
 
-// GetRequestRequest retrieves a request by id.
-message GetRequestRequest {
+// GetTqmSampleRequestRequest retrieves a request by id.
+message GetTqmSampleRequestRequest {
   int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
 }
 
-// GetRequestResponse is the response for retrieving a request.
-message GetRequestResponse {
+// GetTqmSampleRequestResponse is the response for retrieving a request.
+message GetTqmSampleRequestResponse {
   common.v1.BaseResponse base = 1;
-  DevelopmentRequest data = 2;
+  TqmSampleRequest data = 2;
 }
 
-// UpdateRequestRequest updates a DRAFT request. Unset fields are unchanged; a
+// UpdateTqmSampleRequestRequest updates a DRAFT request. Unset fields are unchanged; a
 // set detail replaces the whole detail and must match the request type.
 // Type and request_no cannot be changed.
-message UpdateRequestRequest {
+message UpdateTqmSampleRequestRequest {
   int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
   // Updated customer code. Empty = prospect.
   optional string customer_code = 2 [(buf.validate.field).string.max_len = 30];
@@ -377,20 +377,20 @@ message UpdateRequestRequest {
   // Replacement detail; unset = unchanged.
   oneof detail {
     // Replacement COLOR detail.
-    ColorDetail color = 21;
+    TqmSampleColorDetail color = 21;
     // Replacement SAMPLE detail.
-    AdviceDetail advice = 22;
+    TqmSampleAdviceDetail advice = 22;
   }
 }
 
-// UpdateRequestResponse is the response for updating a request.
-message UpdateRequestResponse {
+// UpdateTqmSampleRequestResponse is the response for updating a request.
+message UpdateTqmSampleRequestResponse {
   common.v1.BaseResponse base = 1;
-  DevelopmentRequest data = 2;
+  TqmSampleRequest data = 2;
 }
 
-// ListRequestsRequest lists requests with filters, search, and pagination.
-message ListRequestsRequest {
+// ListTqmSampleRequestsRequest lists requests with filters, search, and pagination.
+message ListTqmSampleRequestsRequest {
   // Page and page size.
   common.v1.PaginationRequest pagination = 1;
   // Search across request_no, customer name/code, and product.
@@ -427,10 +427,10 @@ message ListRequestsRequest {
   }];
 }
 
-// ListRequestsResponse is the response for listing requests.
-message ListRequestsResponse {
+// ListTqmSampleRequestsResponse is the response for listing requests.
+message ListTqmSampleRequestsResponse {
   common.v1.BaseResponse base = 1;
-  repeated DevelopmentRequest data = 2;
+  repeated TqmSampleRequest data = 2;
   common.v1.PaginationResponse pagination = 3;
 }
 
@@ -438,33 +438,33 @@ message ListRequestsResponse {
 // ACTIONS
 // =============================================================================
 
-// SubmitRequestRequest submits a DRAFT request; the system issues request_no
+// SubmitTqmSampleRequestRequest submits a DRAFT request; the system issues request_no
 // on the first submit.
-message SubmitRequestRequest {
+message SubmitTqmSampleRequestRequest {
   int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
 }
 
-// SubmitRequestResponse is the response for submitting a request.
-message SubmitRequestResponse {
+// SubmitTqmSampleRequestResponse is the response for submitting a request.
+message SubmitTqmSampleRequestResponse {
   common.v1.BaseResponse base = 1;
-  DevelopmentRequest data = 2;
+  TqmSampleRequest data = 2;
 }
 
-// ApproveRequestRequest approves a SUBMITTED request (Head of TQM, K6).
-message ApproveRequestRequest {
+// ApproveTqmSampleRequestRequest approves a SUBMITTED request (Head of TQM, K6).
+message ApproveTqmSampleRequestRequest {
   int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
   // Optional approval note.
   string note = 2 [(buf.validate.field).string.max_len = 2000];
 }
 
-// ApproveRequestResponse is the response for approving a request.
-message ApproveRequestResponse {
+// ApproveTqmSampleRequestResponse is the response for approving a request.
+message ApproveTqmSampleRequestResponse {
   common.v1.BaseResponse base = 1;
-  DevelopmentRequest data = 2;
+  TqmSampleRequest data = 2;
 }
 
-// RejectRequestRequest rejects a SUBMITTED request (Head of TQM, K6).
-message RejectRequestRequest {
+// RejectTqmSampleRequestRequest rejects a SUBMITTED request (Head of TQM, K6).
+message RejectTqmSampleRequestRequest {
   int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
   // Rejection reason (required).
   string reason = 2 [(buf.validate.field).string = {
@@ -473,28 +473,28 @@ message RejectRequestRequest {
   }];
 }
 
-// RejectRequestResponse is the response for rejecting a request.
-message RejectRequestResponse {
+// RejectTqmSampleRequestResponse is the response for rejecting a request.
+message RejectTqmSampleRequestResponse {
   common.v1.BaseResponse base = 1;
-  DevelopmentRequest data = 2;
+  TqmSampleRequest data = 2;
 }
 
-// ReviseRequestRequest moves a request back to DRAFT with revision + 1,
+// ReviseTqmSampleRequestRequest moves a request back to DRAFT with revision + 1,
 // keeping a snapshot of the previous version in history.
-message ReviseRequestRequest {
+message ReviseTqmSampleRequestRequest {
   int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
   // Optional revision note.
   string note = 2 [(buf.validate.field).string.max_len = 2000];
 }
 
-// ReviseRequestResponse is the response for revising a request.
-message ReviseRequestResponse {
+// ReviseTqmSampleRequestResponse is the response for revising a request.
+message ReviseTqmSampleRequestResponse {
   common.v1.BaseResponse base = 1;
-  DevelopmentRequest data = 2;
+  TqmSampleRequest data = 2;
 }
 
-// CancelRequestRequest cancels a request. A used number is never reused.
-message CancelRequestRequest {
+// CancelTqmSampleRequestRequest cancels a request. A used number is never reused.
+message CancelTqmSampleRequestRequest {
   int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
   // Cancellation reason (required).
   string reason = 2 [(buf.validate.field).string = {
@@ -503,33 +503,33 @@ message CancelRequestRequest {
   }];
 }
 
-// CancelRequestResponse is the response for cancelling a request.
-message CancelRequestResponse {
+// CancelTqmSampleRequestResponse is the response for cancelling a request.
+message CancelTqmSampleRequestResponse {
   common.v1.BaseResponse base = 1;
-  DevelopmentRequest data = 2;
+  TqmSampleRequest data = 2;
 }
 
-// DuplicateRequestRequest copies a request into a new DRAFT (no number,
+// DuplicateTqmSampleRequestRequest copies a request into a new DRAFT (no number,
 // revision 0, requester = caller) (F2.5).
-message DuplicateRequestRequest {
+message DuplicateTqmSampleRequestRequest {
   int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
 }
 
-// DuplicateRequestResponse returns the new DRAFT request.
-message DuplicateRequestResponse {
+// DuplicateTqmSampleRequestResponse returns the new DRAFT request.
+message DuplicateTqmSampleRequestResponse {
   common.v1.BaseResponse base = 1;
-  DevelopmentRequest data = 2;
+  TqmSampleRequest data = 2;
 }
 
-// ListRequestHistoryRequest lists the status history of a request.
-message ListRequestHistoryRequest {
+// ListTqmSampleRequestHistoryRequest lists the status history of a request.
+message ListTqmSampleRequestHistoryRequest {
   int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
 }
 
-// ListRequestHistoryResponse returns the history, oldest first.
-message ListRequestHistoryResponse {
+// ListTqmSampleRequestHistoryResponse returns the history, oldest first.
+message ListTqmSampleRequestHistoryResponse {
   common.v1.BaseResponse base = 1;
-  repeated DevelopmentRequestHistoryEntry data = 2;
+  repeated TqmSampleRequestHistoryEntry data = 2;
 }
 
 // =============================================================================
@@ -540,72 +540,72 @@ message ListRequestHistoryResponse {
 // Permissions: finance.tqmsample.request.{view,create,update,submit,approve,
 // reject,revise,cancel,duplicate}.
 service TqmSampleRequestService {
-  // CreateRequest creates a DRAFT request.
-  rpc CreateRequest(CreateRequestRequest) returns (CreateRequestResponse) {
+  // CreateTqmSampleRequest creates a DRAFT request.
+  rpc CreateTqmSampleRequest(CreateTqmSampleRequestRequest) returns (CreateTqmSampleRequestResponse) {
     option (google.api.http) = {
       post: "/api/v1/finance/tqm-sample/requests"
       body: "*"
     };
   }
-  // GetRequest retrieves a request by id.
-  rpc GetRequest(GetRequestRequest) returns (GetRequestResponse) {
+  // GetTqmSampleRequest retrieves a request by id.
+  rpc GetTqmSampleRequest(GetTqmSampleRequestRequest) returns (GetTqmSampleRequestResponse) {
     option (google.api.http) = {get: "/api/v1/finance/tqm-sample/requests/{request_id}"};
   }
-  // UpdateRequest updates a DRAFT request.
-  rpc UpdateRequest(UpdateRequestRequest) returns (UpdateRequestResponse) {
+  // UpdateTqmSampleRequest updates a DRAFT request.
+  rpc UpdateTqmSampleRequest(UpdateTqmSampleRequestRequest) returns (UpdateTqmSampleRequestResponse) {
     option (google.api.http) = {
       put: "/api/v1/finance/tqm-sample/requests/{request_id}"
       body: "*"
     };
   }
-  // ListRequests lists requests with filters and pagination.
-  rpc ListRequests(ListRequestsRequest) returns (ListRequestsResponse) {
+  // ListTqmSampleRequests lists requests with filters and pagination.
+  rpc ListTqmSampleRequests(ListTqmSampleRequestsRequest) returns (ListTqmSampleRequestsResponse) {
     option (google.api.http) = {get: "/api/v1/finance/tqm-sample/requests"};
   }
-  // SubmitRequest submits a DRAFT request and issues its number.
-  rpc SubmitRequest(SubmitRequestRequest) returns (SubmitRequestResponse) {
+  // SubmitTqmSampleRequest submits a DRAFT request and issues its number.
+  rpc SubmitTqmSampleRequest(SubmitTqmSampleRequestRequest) returns (SubmitTqmSampleRequestResponse) {
     option (google.api.http) = {
       post: "/api/v1/finance/tqm-sample/requests/{request_id}/submit"
       body: "*"
     };
   }
-  // ApproveRequest approves a SUBMITTED request.
-  rpc ApproveRequest(ApproveRequestRequest) returns (ApproveRequestResponse) {
+  // ApproveTqmSampleRequest approves a SUBMITTED request.
+  rpc ApproveTqmSampleRequest(ApproveTqmSampleRequestRequest) returns (ApproveTqmSampleRequestResponse) {
     option (google.api.http) = {
       post: "/api/v1/finance/tqm-sample/requests/{request_id}/approve"
       body: "*"
     };
   }
-  // RejectRequest rejects a SUBMITTED request with a reason.
-  rpc RejectRequest(RejectRequestRequest) returns (RejectRequestResponse) {
+  // RejectTqmSampleRequest rejects a SUBMITTED request with a reason.
+  rpc RejectTqmSampleRequest(RejectTqmSampleRequestRequest) returns (RejectTqmSampleRequestResponse) {
     option (google.api.http) = {
       post: "/api/v1/finance/tqm-sample/requests/{request_id}/reject"
       body: "*"
     };
   }
-  // ReviseRequest moves a request back to DRAFT with revision + 1.
-  rpc ReviseRequest(ReviseRequestRequest) returns (ReviseRequestResponse) {
+  // ReviseTqmSampleRequest moves a request back to DRAFT with revision + 1.
+  rpc ReviseTqmSampleRequest(ReviseTqmSampleRequestRequest) returns (ReviseTqmSampleRequestResponse) {
     option (google.api.http) = {
       post: "/api/v1/finance/tqm-sample/requests/{request_id}/revise"
       body: "*"
     };
   }
-  // CancelRequest cancels a request with a reason.
-  rpc CancelRequest(CancelRequestRequest) returns (CancelRequestResponse) {
+  // CancelTqmSampleRequest cancels a request with a reason.
+  rpc CancelTqmSampleRequest(CancelTqmSampleRequestRequest) returns (CancelTqmSampleRequestResponse) {
     option (google.api.http) = {
       post: "/api/v1/finance/tqm-sample/requests/{request_id}/cancel"
       body: "*"
     };
   }
-  // DuplicateRequest copies a request into a new DRAFT.
-  rpc DuplicateRequest(DuplicateRequestRequest) returns (DuplicateRequestResponse) {
+  // DuplicateTqmSampleRequest copies a request into a new DRAFT.
+  rpc DuplicateTqmSampleRequest(DuplicateTqmSampleRequestRequest) returns (DuplicateTqmSampleRequestResponse) {
     option (google.api.http) = {
       post: "/api/v1/finance/tqm-sample/requests/{request_id}/duplicate"
       body: "*"
     };
   }
-  // ListRequestHistory lists the status history of a request.
-  rpc ListRequestHistory(ListRequestHistoryRequest) returns (ListRequestHistoryResponse) {
+  // ListTqmSampleRequestHistory lists the status history of a request.
+  rpc ListTqmSampleRequestHistory(ListTqmSampleRequestHistoryRequest) returns (ListTqmSampleRequestHistoryResponse) {
     option (google.api.http) = {get: "/api/v1/finance/tqm-sample/requests/{request_id}/history"};
   }
 }
