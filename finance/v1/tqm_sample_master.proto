@@ -1,0 +1,993 @@
+syntax = "proto3";
+
+package finance.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+import "finance/v1/uom.proto";
+import "google/api/annotations.proto";
+
+// =============================================================================
+// TqmSampleMasterService — master data for the TQM Sample module (PRD F1,
+// TQ-01/TQ-02): generic lookups (tqm_sample_lookup), base colors and the color
+// master (tqm_sample_color, legacy MGT_CDM_COLOR_MASTER), and suppliers / lab
+// trial partners (tqm_sample_supplier).
+//
+// Entity messages carry a TqmSample prefix because package finance.v1 is
+// shared by the whole finance service. ActiveFilter and ImportError are reused
+// from finance/v1/uom.proto.
+//
+// There is no hard delete: Deactivate* flips is_active to false, matching the
+// shade master convention.
+// =============================================================================
+
+// =============================================================================
+// ENTITIES
+// =============================================================================
+
+// TqmSampleLookup is one controlled value that replaces legacy free text.
+//
+// category is a plain string (not an enum) so TQM can add categories without a
+// proto change. Initial category codes:
+//   SAMPLE_FORM, POLYMER, LUSTER, CROSS_SECTION, FASTNESS, END_USE, MATCHING,
+//   LIGHT_SOURCE, SEND_SUBJECT, FB_STATUS, COMMERCIAL_STATUS, COURIER,
+//   SEND_REASON.
+// Requests reference a lookup by its code string within a category.
+message TqmSampleLookup {
+  // Numeric primary key.
+  int64 lookup_id = 1;
+  // Category code, upper-case (e.g. POLYMER). Immutable after creation.
+  string category = 2;
+  // Value code, unique within the category, upper-case. Immutable after creation.
+  string code = 3;
+  // Display name.
+  string name = 4;
+  // Display order within the category (ascending).
+  int32 sort_order = 5;
+  // Whether the value can be picked for new data.
+  bool is_active = 6;
+  // Audit metadata.
+  common.v1.AuditInfo audit = 16;
+}
+
+// TqmSampleBaseColor is a base color family. Its numeric code is the prefix of
+// every color code generated under it (legacy TQMCDM05).
+message TqmSampleBaseColor {
+  // Numeric primary key.
+  int64 base_color_id = 1;
+  // Numeric code (e.g. "1"). Immutable after creation.
+  string code = 2;
+  // Display name (e.g. "RED").
+  string name = 3;
+  // Whether new colors can be registered under this base color.
+  bool is_active = 4;
+  // Audit metadata.
+  common.v1.AuditInfo audit = 16;
+}
+
+// TqmSampleColor is one row of the color master.
+message TqmSampleColor {
+  // Numeric primary key.
+  int64 color_id = 1;
+  // Base color this color belongs to. Immutable after creation.
+  int64 base_color_id = 2;
+  // Server-generated: base color code + 3-digit sequence (base 1 -> 1001, 1002, ...).
+  // Never accepted as input.
+  string color_code = 3;
+  // Display name.
+  string name = 4;
+  // Whether the color is active.
+  bool is_active = 5;
+  // Denormalized base color code (read-only).
+  string base_color_code = 6;
+  // Denormalized base color name (read-only).
+  string base_color_name = 7;
+  // Audit metadata.
+  common.v1.AuditInfo audit = 16;
+}
+
+// TqmSampleSupplier is a lab trial partner: MGT Masterbatch (internal) or an
+// external supplier.
+message TqmSampleSupplier {
+  // Numeric primary key.
+  int64 supplier_id = 1;
+  // Unique code, upper-case. Immutable after creation.
+  string code = 2;
+  // Display name.
+  string name = 3;
+  // True for MGT Masterbatch (internal division), false for external suppliers.
+  bool is_internal = 4;
+  // Whether the supplier is active.
+  bool is_active = 5;
+  // Audit metadata.
+  common.v1.AuditInfo audit = 16;
+}
+
+// =============================================================================
+// LOOKUP — CRUD
+// =============================================================================
+
+// ListLookupsRequest lists lookup values with search, filter, and pagination.
+message ListLookupsRequest {
+  int32 page = 1 [(buf.validate.field).int32.gte = 1];
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // Search across code and name.
+  string search = 3 [(buf.validate.field).string.max_len = 100];
+  // Filter by category. Empty = all categories.
+  string category = 4 [(buf.validate.field).string = {
+    max_len: 30
+    pattern: "^$|^[A-Z][A-Z0-9_]*$"
+  }];
+  // Filter by active status.
+  ActiveFilter active_filter = 5;
+  // Sort field.
+  string sort_by = 6 [(buf.validate.field).string = {
+    in: [
+      "",
+      "category",
+      "code",
+      "name",
+      "sort_order",
+      "created_at"
+    ]
+  }];
+  // Sort direction.
+  string sort_order = 7 [(buf.validate.field).string = {
+    in: [
+      "",
+      "asc",
+      "desc"
+    ]
+  }];
+}
+
+// ListLookupsResponse is the response for listing lookup values.
+message ListLookupsResponse {
+  common.v1.BaseResponse base = 1;
+  repeated TqmSampleLookup data = 2;
+  common.v1.PaginationResponse pagination = 3;
+}
+
+// GetLookupRequest retrieves a lookup value by id.
+message GetLookupRequest {
+  int64 lookup_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// GetLookupResponse is the response for retrieving a lookup value.
+message GetLookupResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleLookup data = 2;
+}
+
+// CreateLookupRequest creates a lookup value.
+message CreateLookupRequest {
+  // Category code (see TqmSampleLookup for the initial set).
+  string category = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+    pattern: "^[A-Z][A-Z0-9_]*$"
+  }];
+  // Value code, unique within the category. Normalized to upper case server-side.
+  string code = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+  }];
+  // Display name.
+  string name = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  // Display order within the category.
+  int32 sort_order = 4 [(buf.validate.field).int32.gte = 0];
+}
+
+// CreateLookupResponse is the response for creating a lookup value.
+message CreateLookupResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleLookup data = 2;
+}
+
+// UpdateLookupRequest updates a lookup value. Category and code are immutable.
+message UpdateLookupRequest {
+  int64 lookup_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Updated display name.
+  optional string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  // Updated display order.
+  optional int32 sort_order = 3 [(buf.validate.field).int32.gte = 0];
+  // Updated active status.
+  optional bool is_active = 4;
+}
+
+// UpdateLookupResponse is the response for updating a lookup value.
+message UpdateLookupResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleLookup data = 2;
+}
+
+// DeactivateLookupRequest soft-deactivates a lookup value.
+message DeactivateLookupRequest {
+  int64 lookup_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// DeactivateLookupResponse is the response for deactivating a lookup value.
+message DeactivateLookupResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleLookup data = 2;
+}
+
+// =============================================================================
+// LOOKUP — Excel export / import / template
+// =============================================================================
+
+// ExportLookupsRequest exports lookup values to Excel (no pagination).
+message ExportLookupsRequest {
+  // Filter by category. Empty = all categories.
+  string category = 1 [(buf.validate.field).string = {
+    max_len: 30
+    pattern: "^$|^[A-Z][A-Z0-9_]*$"
+  }];
+  // Filter by active status.
+  ActiveFilter active_filter = 2;
+}
+
+// ExportLookupsResponse carries the Excel file.
+message ExportLookupsResponse {
+  common.v1.BaseResponse base = 1;
+  // Excel file content (.xlsx).
+  bytes file_content = 2;
+  // Suggested filename.
+  string file_name = 3;
+}
+
+// ImportLookupsRequest imports lookup values from Excel.
+message ImportLookupsRequest {
+  // Excel file content (.xlsx or .xls), max 10MB.
+  bytes file_content = 1 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 10485760
+  }];
+  // Original filename, without path separators.
+  string file_name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+    pattern: "^[^/\\\\]+\\.(xlsx|xls)$"
+  }];
+  // How to handle an existing (category, code): "skip", "update", "error".
+  string duplicate_action = 3 [(buf.validate.field).string = {
+    in: [
+      "skip",
+      "update",
+      "error"
+    ]
+  }];
+}
+
+// ImportLookupsResponse reports the import outcome.
+message ImportLookupsResponse {
+  common.v1.BaseResponse base = 1;
+  // Rows created.
+  int32 success_count = 2;
+  // Duplicates skipped.
+  int32 skipped_count = 3;
+  // Duplicates updated.
+  int32 updated_count = 4;
+  // Rows that failed.
+  int32 failed_count = 5;
+  // Per-row errors.
+  repeated ImportError errors = 6;
+}
+
+// DownloadLookupTemplateRequest requests the blank lookup import template.
+message DownloadLookupTemplateRequest {}
+
+// DownloadLookupTemplateResponse carries the template file.
+message DownloadLookupTemplateResponse {
+  common.v1.BaseResponse base = 1;
+  // Excel template content (.xlsx).
+  bytes file_content = 2;
+  // Suggested filename.
+  string file_name = 3;
+}
+
+// =============================================================================
+// BASE COLOR — CRUD
+// =============================================================================
+
+// ListBaseColorsRequest lists base colors with search, filter, and pagination.
+message ListBaseColorsRequest {
+  int32 page = 1 [(buf.validate.field).int32.gte = 1];
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // Search across code and name.
+  string search = 3 [(buf.validate.field).string.max_len = 100];
+  // Filter by active status.
+  ActiveFilter active_filter = 4;
+  // Sort field.
+  string sort_by = 5 [(buf.validate.field).string = {
+    in: [
+      "",
+      "code",
+      "name",
+      "created_at"
+    ]
+  }];
+  // Sort direction.
+  string sort_order = 6 [(buf.validate.field).string = {
+    in: [
+      "",
+      "asc",
+      "desc"
+    ]
+  }];
+}
+
+// ListBaseColorsResponse is the response for listing base colors.
+message ListBaseColorsResponse {
+  common.v1.BaseResponse base = 1;
+  repeated TqmSampleBaseColor data = 2;
+  common.v1.PaginationResponse pagination = 3;
+}
+
+// GetBaseColorRequest retrieves a base color by id.
+message GetBaseColorRequest {
+  int64 base_color_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// GetBaseColorResponse is the response for retrieving a base color.
+message GetBaseColorResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleBaseColor data = 2;
+}
+
+// CreateBaseColorRequest creates a base color.
+message CreateBaseColorRequest {
+  // Numeric code, unique (e.g. "1").
+  string code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 6
+    pattern: "^[0-9]+$"
+  }];
+  // Display name.
+  string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+}
+
+// CreateBaseColorResponse is the response for creating a base color.
+message CreateBaseColorResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleBaseColor data = 2;
+}
+
+// UpdateBaseColorRequest updates a base color. The code is immutable.
+message UpdateBaseColorRequest {
+  int64 base_color_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Updated display name.
+  optional string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  // Updated active status.
+  optional bool is_active = 3;
+}
+
+// UpdateBaseColorResponse is the response for updating a base color.
+message UpdateBaseColorResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleBaseColor data = 2;
+}
+
+// DeactivateBaseColorRequest soft-deactivates a base color.
+message DeactivateBaseColorRequest {
+  int64 base_color_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// DeactivateBaseColorResponse is the response for deactivating a base color.
+message DeactivateBaseColorResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleBaseColor data = 2;
+}
+
+// =============================================================================
+// BASE COLOR — Excel export / import / template
+// =============================================================================
+
+// ExportBaseColorsRequest exports base colors to Excel (no pagination).
+message ExportBaseColorsRequest {
+  // Filter by active status.
+  ActiveFilter active_filter = 1;
+}
+
+// ExportBaseColorsResponse carries the Excel file.
+message ExportBaseColorsResponse {
+  common.v1.BaseResponse base = 1;
+  // Excel file content (.xlsx).
+  bytes file_content = 2;
+  // Suggested filename.
+  string file_name = 3;
+}
+
+// ImportBaseColorsRequest imports base colors from Excel.
+message ImportBaseColorsRequest {
+  // Excel file content (.xlsx or .xls), max 10MB.
+  bytes file_content = 1 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 10485760
+  }];
+  // Original filename, without path separators.
+  string file_name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+    pattern: "^[^/\\\\]+\\.(xlsx|xls)$"
+  }];
+  // How to handle an existing code: "skip", "update", "error".
+  string duplicate_action = 3 [(buf.validate.field).string = {
+    in: [
+      "skip",
+      "update",
+      "error"
+    ]
+  }];
+}
+
+// ImportBaseColorsResponse reports the import outcome.
+message ImportBaseColorsResponse {
+  common.v1.BaseResponse base = 1;
+  // Rows created.
+  int32 success_count = 2;
+  // Duplicates skipped.
+  int32 skipped_count = 3;
+  // Duplicates updated.
+  int32 updated_count = 4;
+  // Rows that failed.
+  int32 failed_count = 5;
+  // Per-row errors.
+  repeated ImportError errors = 6;
+}
+
+// DownloadBaseColorTemplateRequest requests the blank base color import template.
+message DownloadBaseColorTemplateRequest {}
+
+// DownloadBaseColorTemplateResponse carries the template file.
+message DownloadBaseColorTemplateResponse {
+  common.v1.BaseResponse base = 1;
+  // Excel template content (.xlsx).
+  bytes file_content = 2;
+  // Suggested filename.
+  string file_name = 3;
+}
+
+// =============================================================================
+// COLOR — CRUD
+// =============================================================================
+
+// ListColorsRequest lists colors with search, filter, and pagination.
+message ListColorsRequest {
+  int32 page = 1 [(buf.validate.field).int32.gte = 1];
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // Search across color code and name.
+  string search = 3 [(buf.validate.field).string.max_len = 100];
+  // Filter by base color. 0 = all.
+  int64 base_color_id = 4 [(buf.validate.field).int64.gte = 0];
+  // Filter by active status.
+  ActiveFilter active_filter = 5;
+  // Sort field.
+  string sort_by = 6 [(buf.validate.field).string = {
+    in: [
+      "",
+      "color_code",
+      "name",
+      "base_color",
+      "created_at"
+    ]
+  }];
+  // Sort direction.
+  string sort_order = 7 [(buf.validate.field).string = {
+    in: [
+      "",
+      "asc",
+      "desc"
+    ]
+  }];
+}
+
+// ListColorsResponse is the response for listing colors.
+message ListColorsResponse {
+  common.v1.BaseResponse base = 1;
+  repeated TqmSampleColor data = 2;
+  common.v1.PaginationResponse pagination = 3;
+}
+
+// GetColorRequest retrieves a color by id.
+message GetColorRequest {
+  int64 color_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// GetColorResponse is the response for retrieving a color.
+message GetColorResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleColor data = 2;
+}
+
+// CreateColorRequest registers a color. The server generates color_code from
+// the base color (base code + next 3-digit sequence).
+message CreateColorRequest {
+  // Base color (must be active).
+  int64 base_color_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Display name.
+  string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+}
+
+// CreateColorResponse is the response for creating a color.
+message CreateColorResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleColor data = 2;
+}
+
+// UpdateColorRequest updates a color. Base color and color_code are immutable.
+message UpdateColorRequest {
+  int64 color_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Updated display name.
+  optional string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  // Updated active status.
+  optional bool is_active = 3;
+}
+
+// UpdateColorResponse is the response for updating a color.
+message UpdateColorResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleColor data = 2;
+}
+
+// DeactivateColorRequest soft-deactivates a color.
+message DeactivateColorRequest {
+  int64 color_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// DeactivateColorResponse is the response for deactivating a color.
+message DeactivateColorResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleColor data = 2;
+}
+
+// =============================================================================
+// COLOR — Excel export / import / template
+// =============================================================================
+
+// ExportColorsRequest exports colors to Excel (no pagination).
+message ExportColorsRequest {
+  // Filter by base color. 0 = all.
+  int64 base_color_id = 1 [(buf.validate.field).int64.gte = 0];
+  // Filter by active status.
+  ActiveFilter active_filter = 2;
+}
+
+// ExportColorsResponse carries the Excel file.
+message ExportColorsResponse {
+  common.v1.BaseResponse base = 1;
+  // Excel file content (.xlsx).
+  bytes file_content = 2;
+  // Suggested filename.
+  string file_name = 3;
+}
+
+// ImportColorsRequest imports colors from Excel. Each new row gets a
+// server-generated color_code; rows match existing colors by color_code.
+message ImportColorsRequest {
+  // Excel file content (.xlsx or .xls), max 10MB.
+  bytes file_content = 1 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 10485760
+  }];
+  // Original filename, without path separators.
+  string file_name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+    pattern: "^[^/\\\\]+\\.(xlsx|xls)$"
+  }];
+  // How to handle an existing color: "skip", "update", "error".
+  string duplicate_action = 3 [(buf.validate.field).string = {
+    in: [
+      "skip",
+      "update",
+      "error"
+    ]
+  }];
+}
+
+// ImportColorsResponse reports the import outcome.
+message ImportColorsResponse {
+  common.v1.BaseResponse base = 1;
+  // Rows created.
+  int32 success_count = 2;
+  // Duplicates skipped.
+  int32 skipped_count = 3;
+  // Duplicates updated.
+  int32 updated_count = 4;
+  // Rows that failed.
+  int32 failed_count = 5;
+  // Per-row errors.
+  repeated ImportError errors = 6;
+}
+
+// DownloadColorTemplateRequest requests the blank color import template.
+message DownloadColorTemplateRequest {}
+
+// DownloadColorTemplateResponse carries the template file.
+message DownloadColorTemplateResponse {
+  common.v1.BaseResponse base = 1;
+  // Excel template content (.xlsx).
+  bytes file_content = 2;
+  // Suggested filename.
+  string file_name = 3;
+}
+
+// =============================================================================
+// SUPPLIER — CRUD
+// =============================================================================
+
+// ListSuppliersRequest lists suppliers with search, filter, and pagination.
+message ListSuppliersRequest {
+  int32 page = 1 [(buf.validate.field).int32.gte = 1];
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // Search across code and name.
+  string search = 3 [(buf.validate.field).string.max_len = 100];
+  // Filter by active status.
+  ActiveFilter active_filter = 4;
+  // Sort field.
+  string sort_by = 5 [(buf.validate.field).string = {
+    in: [
+      "",
+      "code",
+      "name",
+      "is_internal",
+      "created_at"
+    ]
+  }];
+  // Sort direction.
+  string sort_order = 6 [(buf.validate.field).string = {
+    in: [
+      "",
+      "asc",
+      "desc"
+    ]
+  }];
+}
+
+// ListSuppliersResponse is the response for listing suppliers.
+message ListSuppliersResponse {
+  common.v1.BaseResponse base = 1;
+  repeated TqmSampleSupplier data = 2;
+  common.v1.PaginationResponse pagination = 3;
+}
+
+// GetSupplierRequest retrieves a supplier by id.
+message GetSupplierRequest {
+  int64 supplier_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// GetSupplierResponse is the response for retrieving a supplier.
+message GetSupplierResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleSupplier data = 2;
+}
+
+// CreateSupplierRequest creates a supplier.
+message CreateSupplierRequest {
+  // Unique code. Normalized to upper case server-side.
+  string code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+  }];
+  // Display name.
+  string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+  // True for MGT Masterbatch (internal division).
+  bool is_internal = 3;
+}
+
+// CreateSupplierResponse is the response for creating a supplier.
+message CreateSupplierResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleSupplier data = 2;
+}
+
+// UpdateSupplierRequest updates a supplier. The code is immutable.
+message UpdateSupplierRequest {
+  int64 supplier_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Updated display name.
+  optional string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+  // Updated internal flag.
+  optional bool is_internal = 3;
+  // Updated active status.
+  optional bool is_active = 4;
+}
+
+// UpdateSupplierResponse is the response for updating a supplier.
+message UpdateSupplierResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleSupplier data = 2;
+}
+
+// DeactivateSupplierRequest soft-deactivates a supplier.
+message DeactivateSupplierRequest {
+  int64 supplier_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// DeactivateSupplierResponse is the response for deactivating a supplier.
+message DeactivateSupplierResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleSupplier data = 2;
+}
+
+// =============================================================================
+// SUPPLIER — Excel export / import / template
+// =============================================================================
+
+// ExportSuppliersRequest exports suppliers to Excel (no pagination).
+message ExportSuppliersRequest {
+  // Filter by active status.
+  ActiveFilter active_filter = 1;
+}
+
+// ExportSuppliersResponse carries the Excel file.
+message ExportSuppliersResponse {
+  common.v1.BaseResponse base = 1;
+  // Excel file content (.xlsx).
+  bytes file_content = 2;
+  // Suggested filename.
+  string file_name = 3;
+}
+
+// ImportSuppliersRequest imports suppliers from Excel.
+message ImportSuppliersRequest {
+  // Excel file content (.xlsx or .xls), max 10MB.
+  bytes file_content = 1 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 10485760
+  }];
+  // Original filename, without path separators.
+  string file_name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+    pattern: "^[^/\\\\]+\\.(xlsx|xls)$"
+  }];
+  // How to handle an existing code: "skip", "update", "error".
+  string duplicate_action = 3 [(buf.validate.field).string = {
+    in: [
+      "skip",
+      "update",
+      "error"
+    ]
+  }];
+}
+
+// ImportSuppliersResponse reports the import outcome.
+message ImportSuppliersResponse {
+  common.v1.BaseResponse base = 1;
+  // Rows created.
+  int32 success_count = 2;
+  // Duplicates skipped.
+  int32 skipped_count = 3;
+  // Duplicates updated.
+  int32 updated_count = 4;
+  // Rows that failed.
+  int32 failed_count = 5;
+  // Per-row errors.
+  repeated ImportError errors = 6;
+}
+
+// DownloadSupplierTemplateRequest requests the blank supplier import template.
+message DownloadSupplierTemplateRequest {}
+
+// DownloadSupplierTemplateResponse carries the template file.
+message DownloadSupplierTemplateResponse {
+  common.v1.BaseResponse base = 1;
+  // Excel template content (.xlsx).
+  bytes file_content = 2;
+  // Suggested filename.
+  string file_name = 3;
+}
+
+// =============================================================================
+// SERVICE
+// =============================================================================
+
+// TqmSampleMasterService manages TQM Sample master data: lookups, base colors,
+// colors, and suppliers. Permissions: finance.tqmsample.{lookup,basecolor,
+// color,supplier}.{view,create,update,delete,import,export}.
+service TqmSampleMasterService {
+  // ListLookups lists lookup values.
+  rpc ListLookups(ListLookupsRequest) returns (ListLookupsResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/lookups"};
+  }
+  // GetLookup retrieves a lookup value by id.
+  rpc GetLookup(GetLookupRequest) returns (GetLookupResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/lookups/{lookup_id}"};
+  }
+  // CreateLookup creates a lookup value.
+  rpc CreateLookup(CreateLookupRequest) returns (CreateLookupResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/lookups"
+      body: "*"
+    };
+  }
+  // UpdateLookup updates a lookup value's name, order, or active status.
+  rpc UpdateLookup(UpdateLookupRequest) returns (UpdateLookupResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/finance/tqm-sample/lookups/{lookup_id}"
+      body: "*"
+    };
+  }
+  // DeactivateLookup soft-deactivates a lookup value.
+  rpc DeactivateLookup(DeactivateLookupRequest) returns (DeactivateLookupResponse) {
+    option (google.api.http) = {delete: "/api/v1/finance/tqm-sample/lookups/{lookup_id}"};
+  }
+  // ExportLookups exports lookup values to Excel.
+  rpc ExportLookups(ExportLookupsRequest) returns (ExportLookupsResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/lookups/export"};
+  }
+  // ImportLookups imports lookup values from Excel.
+  rpc ImportLookups(ImportLookupsRequest) returns (ImportLookupsResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/lookups/import"
+      body: "*"
+    };
+  }
+  // DownloadLookupTemplate downloads the lookup import template.
+  rpc DownloadLookupTemplate(DownloadLookupTemplateRequest) returns (DownloadLookupTemplateResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/lookups/template"};
+  }
+
+  // ListBaseColors lists base colors.
+  rpc ListBaseColors(ListBaseColorsRequest) returns (ListBaseColorsResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/base-colors"};
+  }
+  // GetBaseColor retrieves a base color by id.
+  rpc GetBaseColor(GetBaseColorRequest) returns (GetBaseColorResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/base-colors/{base_color_id}"};
+  }
+  // CreateBaseColor creates a base color.
+  rpc CreateBaseColor(CreateBaseColorRequest) returns (CreateBaseColorResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/base-colors"
+      body: "*"
+    };
+  }
+  // UpdateBaseColor updates a base color's name or active status.
+  rpc UpdateBaseColor(UpdateBaseColorRequest) returns (UpdateBaseColorResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/finance/tqm-sample/base-colors/{base_color_id}"
+      body: "*"
+    };
+  }
+  // DeactivateBaseColor soft-deactivates a base color.
+  rpc DeactivateBaseColor(DeactivateBaseColorRequest) returns (DeactivateBaseColorResponse) {
+    option (google.api.http) = {delete: "/api/v1/finance/tqm-sample/base-colors/{base_color_id}"};
+  }
+  // ExportBaseColors exports base colors to Excel.
+  rpc ExportBaseColors(ExportBaseColorsRequest) returns (ExportBaseColorsResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/base-colors/export"};
+  }
+  // ImportBaseColors imports base colors from Excel.
+  rpc ImportBaseColors(ImportBaseColorsRequest) returns (ImportBaseColorsResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/base-colors/import"
+      body: "*"
+    };
+  }
+  // DownloadBaseColorTemplate downloads the base color import template.
+  rpc DownloadBaseColorTemplate(DownloadBaseColorTemplateRequest) returns (DownloadBaseColorTemplateResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/base-colors/template"};
+  }
+
+  // ListColors lists colors.
+  rpc ListColors(ListColorsRequest) returns (ListColorsResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/colors"};
+  }
+  // GetColor retrieves a color by id.
+  rpc GetColor(GetColorRequest) returns (GetColorResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/colors/{color_id}"};
+  }
+  // CreateColor registers a color with a server-generated color_code.
+  rpc CreateColor(CreateColorRequest) returns (CreateColorResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/colors"
+      body: "*"
+    };
+  }
+  // UpdateColor updates a color's name or active status.
+  rpc UpdateColor(UpdateColorRequest) returns (UpdateColorResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/finance/tqm-sample/colors/{color_id}"
+      body: "*"
+    };
+  }
+  // DeactivateColor soft-deactivates a color.
+  rpc DeactivateColor(DeactivateColorRequest) returns (DeactivateColorResponse) {
+    option (google.api.http) = {delete: "/api/v1/finance/tqm-sample/colors/{color_id}"};
+  }
+  // ExportColors exports colors to Excel.
+  rpc ExportColors(ExportColorsRequest) returns (ExportColorsResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/colors/export"};
+  }
+  // ImportColors imports colors from Excel.
+  rpc ImportColors(ImportColorsRequest) returns (ImportColorsResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/colors/import"
+      body: "*"
+    };
+  }
+  // DownloadColorTemplate downloads the color import template.
+  rpc DownloadColorTemplate(DownloadColorTemplateRequest) returns (DownloadColorTemplateResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/colors/template"};
+  }
+
+  // ListSuppliers lists suppliers.
+  rpc ListSuppliers(ListSuppliersRequest) returns (ListSuppliersResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/suppliers"};
+  }
+  // GetSupplier retrieves a supplier by id.
+  rpc GetSupplier(GetSupplierRequest) returns (GetSupplierResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/suppliers/{supplier_id}"};
+  }
+  // CreateSupplier creates a supplier.
+  rpc CreateSupplier(CreateSupplierRequest) returns (CreateSupplierResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/suppliers"
+      body: "*"
+    };
+  }
+  // UpdateSupplier updates a supplier's name, internal flag, or active status.
+  rpc UpdateSupplier(UpdateSupplierRequest) returns (UpdateSupplierResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/finance/tqm-sample/suppliers/{supplier_id}"
+      body: "*"
+    };
+  }
+  // DeactivateSupplier soft-deactivates a supplier.
+  rpc DeactivateSupplier(DeactivateSupplierRequest) returns (DeactivateSupplierResponse) {
+    option (google.api.http) = {delete: "/api/v1/finance/tqm-sample/suppliers/{supplier_id}"};
+  }
+  // ExportSuppliers exports suppliers to Excel.
+  rpc ExportSuppliers(ExportSuppliersRequest) returns (ExportSuppliersResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/suppliers/export"};
+  }
+  // ImportSuppliers imports suppliers from Excel.
+  rpc ImportSuppliers(ImportSuppliersRequest) returns (ImportSuppliersResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/suppliers/import"
+      body: "*"
+    };
+  }
+  // DownloadSupplierTemplate downloads the supplier import template.
+  rpc DownloadSupplierTemplate(DownloadSupplierTemplateRequest) returns (DownloadSupplierTemplateResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/suppliers/template"};
+  }
+}

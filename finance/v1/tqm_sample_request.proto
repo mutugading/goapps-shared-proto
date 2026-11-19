@@ -1,0 +1,611 @@
+syntax = "proto3";
+
+package finance.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+import "google/api/annotations.proto";
+
+// =============================================================================
+// TqmSampleRequestService — Development Request of the TQM Sample module
+// (PRD §4, F2; TQ-02). One aggregate covers both legacy flows:
+//   - COLOR  (legacy TQMCDM04 / MGT_CDM, number MGT-PD-NNN/YYYY)
+//   - SAMPLE (legacy TQMRND02 / MGT_SMA_*, number SMA-NNN/YYYY), called
+//     "advice" here so tables never read tqm_sample_sample_*.
+//
+// Numbers are issued only by the system on submit (K5, TQ-03); request_no is
+// output-only and never accepted as input. Lookup-backed fields hold a
+// TqmSampleLookup code of the category named in their comment. Money, weight,
+// and measured values are decimal strings (never float).
+//
+// Later phases (lab trial, shipment, feedback, attachments) add their own
+// messages and RPCs; the status enum already lists every §4 state.
+// =============================================================================
+
+// =============================================================================
+// ENUMS
+// =============================================================================
+
+// TqmSampleRequestType distinguishes the two request flows.
+enum TqmSampleRequestType {
+  // Unspecified — "no filter" in list requests.
+  TQM_SAMPLE_REQUEST_TYPE_UNSPECIFIED = 0;
+  // Color development (detail = ColorDetail).
+  TQM_SAMPLE_REQUEST_TYPE_COLOR = 1;
+  // Sample (market advice, detail = AdviceDetail).
+  TQM_SAMPLE_REQUEST_TYPE_SAMPLE = 2;
+}
+
+// TqmSampleRequestStatus lists every state of the PRD §4 flow.
+enum TqmSampleRequestStatus {
+  // Unspecified — "no filter" in list requests.
+  TQM_SAMPLE_REQUEST_STATUS_UNSPECIFIED = 0;
+  // Being drafted by the requester; no number yet.
+  TQM_SAMPLE_REQUEST_STATUS_DRAFT = 1;
+  // Submitted and numbered; waiting for the Head of TQM.
+  TQM_SAMPLE_REQUEST_STATUS_SUBMITTED = 2;
+  // Approved by the Head of TQM.
+  TQM_SAMPLE_REQUEST_STATUS_APPROVED = 3;
+  // Rejected by the Head of TQM; can be revised back to DRAFT.
+  TQM_SAMPLE_REQUEST_STATUS_REJECTED = 4;
+  // COLOR only: sent to the lab / supplier for trial.
+  TQM_SAMPLE_REQUEST_STATUS_LAB_TRIAL = 5;
+  // COLOR only: lab results recorded.
+  TQM_SAMPLE_REQUEST_STATUS_RESULT = 6;
+  // Ready to be despatched to the customer.
+  TQM_SAMPLE_REQUEST_STATUS_READY_TO_SEND = 7;
+  // Despatched to the customer; waiting for feedback.
+  TQM_SAMPLE_REQUEST_STATUS_DESPATCHED = 8;
+  // Customer feedback recorded.
+  TQM_SAMPLE_REQUEST_STATUS_FEEDBACK = 9;
+  // Closed (terminal).
+  TQM_SAMPLE_REQUEST_STATUS_CLOSED = 10;
+  // Cancelled (terminal).
+  TQM_SAMPLE_REQUEST_STATUS_CANCELLED = 11;
+}
+
+// =============================================================================
+// ENTITIES
+// =============================================================================
+
+// ColorDetail is the COLOR-specific part of a request (legacy TQMCDM04):
+// customer spec and MGT spec side by side, plus reference, priority,
+// potential, and notes. Also used as input on Create/Update (replaced whole).
+message ColorDetail {
+  // Product description.
+  string product = 1 [(buf.validate.field).string.max_len = 200];
+  // Sample form (lookup SAMPLE_FORM, e.g. POM_POM, STRIP, SHADE_CARD).
+  string sample_form = 2 [(buf.validate.field).string.max_len = 30];
+  // Customer polymer (lookup POLYMER).
+  string customer_polymer = 3 [(buf.validate.field).string.max_len = 30];
+  // MGT polymer (lookup POLYMER).
+  string mgt_polymer = 4 [(buf.validate.field).string.max_len = 30];
+  // Customer luster (lookup LUSTER).
+  string customer_luster = 5 [(buf.validate.field).string.max_len = 30];
+  // MGT luster (lookup LUSTER).
+  string mgt_luster = 6 [(buf.validate.field).string.max_len = 30];
+  // Customer cross section (lookup CROSS_SECTION).
+  string customer_cross_section = 7 [(buf.validate.field).string.max_len = 30];
+  // MGT cross section (lookup CROSS_SECTION).
+  string mgt_cross_section = 8 [(buf.validate.field).string.max_len = 30];
+  // Customer denier / filament, free text (e.g. "75/36").
+  string customer_denier = 9 [(buf.validate.field).string.max_len = 50];
+  // MGT denier / filament, free text.
+  string mgt_denier = 10 [(buf.validate.field).string.max_len = 50];
+  // Customer fastness (lookup FASTNESS).
+  string customer_fastness = 11 [(buf.validate.field).string.max_len = 30];
+  // MGT fastness (lookup FASTNESS).
+  string mgt_fastness = 12 [(buf.validate.field).string.max_len = 30];
+  // Customer end use (lookup END_USE).
+  string customer_end_use = 13 [(buf.validate.field).string.max_len = 30];
+  // MGT end use (lookup END_USE).
+  string mgt_end_use = 14 [(buf.validate.field).string.max_len = 30];
+  // Customer matching (lookup MATCHING).
+  string customer_matching = 15 [(buf.validate.field).string.max_len = 30];
+  // MGT matching (lookup MATCHING).
+  string mgt_matching = 16 [(buf.validate.field).string.max_len = 30];
+  // Customer light source (lookup LIGHT_SOURCE).
+  string customer_light_source = 17 [(buf.validate.field).string.max_len = 30];
+  // MGT light source (lookup LIGHT_SOURCE).
+  string mgt_light_source = 18 [(buf.validate.field).string.max_len = 30];
+  // Customer dosing, free text.
+  string customer_dosing = 19 [(buf.validate.field).string.max_len = 50];
+  // MGT dosing, free text.
+  string mgt_dosing = 20 [(buf.validate.field).string.max_len = 50];
+  // Priority, free text.
+  string priority = 21 [(buf.validate.field).string.max_len = 30];
+  // Customer reference (reference name / sample / shade the customer gave).
+  string reference = 22 [(buf.validate.field).string.max_len = 500];
+  // Business potential, free text (e.g. expected volume).
+  string potential = 23 [(buf.validate.field).string.max_len = 500];
+  // Notes.
+  string notes = 24 [(buf.validate.field).string.max_len = 4000];
+  // Target shade from the cost_erp_shade master, if picked (TQ-05). Unset = typed shade.
+  optional int64 shade_id = 25 [(buf.validate.field).int64.gt = 0];
+  // Shade code (master code or typed text).
+  string shade_code = 26 [(buf.validate.field).string.max_len = 60];
+  // Shade name (master name or typed text).
+  string shade_name = 27 [(buf.validate.field).string.max_len = 300];
+}
+
+// AdviceItem is one product line of a SAMPLE request (legacy MGT_SMA_ITEM),
+// with the K7 technical properties (legacy MGT_SMA_ITEM_DETAIL). Measured
+// properties are free strings because legacy values carry units and ranges.
+message AdviceItem {
+  // Item id. Output; on Update, > 0 keeps an existing item, 0 adds a new one,
+  // and existing items left out are removed. Ids stay stable so later phases
+  // (feedback, costing) can reference an item.
+  int64 item_id = 1 [(buf.validate.field).int64.gte = 0];
+  // Display order (1-based).
+  int32 line_no = 2 [(buf.validate.field).int32.gte = 0];
+  // Product name / description.
+  string product_name = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+  // Denier, free text.
+  string denier = 4 [(buf.validate.field).string.max_len = 50];
+  // Filament count, free text.
+  string filament = 5 [(buf.validate.field).string.max_len = 50];
+  // Quantity, decimal string.
+  string qty = 6 [(buf.validate.field).string = {
+    max_len: 30
+    pattern: "^$|^[0-9]{1,12}(\\.[0-9]{1,6})?$"
+  }];
+  // Quantity unit (e.g. KG, PCS).
+  string qty_uom = 7 [(buf.validate.field).string.max_len = 20];
+  // Unit price in USD, decimal string.
+  string price = 8 [(buf.validate.field).string = {
+    max_len: 30
+    pattern: "^$|^[0-9]{1,12}(\\.[0-9]{1,6})?$"
+  }];
+  // HS code.
+  string hs_code = 9 [(buf.validate.field).string.max_len = 30];
+  // Net weight in kg, decimal string.
+  string net_weight_kg = 10 [(buf.validate.field).string = {
+    max_len: 30
+    pattern: "^$|^[0-9]{1,12}(\\.[0-9]{1,6})?$"
+  }];
+  // Shade from the cost_erp_shade master, if picked (TQ-05). Unset = typed shade.
+  optional int64 shade_id = 11 [(buf.validate.field).int64.gt = 0];
+  // Shade code (master code or typed text).
+  string shade_code = 12 [(buf.validate.field).string.max_len = 60];
+  // Shade name (master name or typed text).
+  string shade_name = 13 [(buf.validate.field).string.max_len = 300];
+  // Item notes.
+  string notes = 14 [(buf.validate.field).string.max_len = 2000];
+
+  // --- K7 technical properties (PRD F2.3) ---
+
+  // BWS (boiling water shrinkage).
+  string bws = 21 [(buf.validate.field).string.max_len = 50];
+  // Contraction.
+  string contraction = 22 [(buf.validate.field).string.max_len = 50];
+  // Elongation.
+  string elongation = 23 [(buf.validate.field).string.max_len = 50];
+  // Entanglement.
+  string entanglement = 24 [(buf.validate.field).string.max_len = 50];
+  // Fiber shrinkage.
+  string fiber_shrinkage = 25 [(buf.validate.field).string.max_len = 50];
+  // Knot retention, 1st.
+  string knot_retention_1st = 26 [(buf.validate.field).string.max_len = 50];
+  // Knot retention, 2nd.
+  string knot_retention_2nd = 27 [(buf.validate.field).string.max_len = 50];
+  // Modulus.
+  string modulus = 28 [(buf.validate.field).string.max_len = 50];
+  // OPU (oil pick-up).
+  string opu = 29 [(buf.validate.field).string.max_len = 50];
+  // Paper tube.
+  string paper_tube = 30 [(buf.validate.field).string.max_len = 50];
+  // Stability.
+  string stability = 31 [(buf.validate.field).string.max_len = 50];
+  // Tenacity.
+  string tenacity = 32 [(buf.validate.field).string.max_len = 50];
+  // Torque.
+  string torque = 33 [(buf.validate.field).string.max_len = 50];
+  // Total recovery.
+  string total_recovery = 34 [(buf.validate.field).string.max_len = 50];
+  // Twist direction (e.g. S, Z).
+  string twist_direction = 35 [(buf.validate.field).string.max_len = 20];
+  // Twists per metre.
+  string twist_per_m = 36 [(buf.validate.field).string.max_len = 50];
+}
+
+// AdviceDetail is the SAMPLE-specific part of a request (legacy MGT_SMA_HEAD):
+// shipping header plus items. Also used as input on Create/Update.
+message AdviceDetail {
+  // Issuing department, free text (legacy SMAH_DEPT: TQM, TQM/TWT, TQM/TFO).
+  string dept = 1 [(buf.validate.field).string.max_len = 30];
+  // Agent name.
+  string agent = 2 [(buf.validate.field).string.max_len = 200];
+  // Contact person at the customer / agent.
+  string contact_person = 3 [(buf.validate.field).string.max_len = 200];
+  // Destination country.
+  string country = 4 [(buf.validate.field).string.max_len = 100];
+  // Shipping address.
+  string ship_address = 5 [(buf.validate.field).string.max_len = 1000];
+  // Send reason (lookup SEND_REASON, e.g. FREE_OF_CHARGE, TRIAL).
+  string send_reason = 6 [(buf.validate.field).string.max_len = 30];
+  // Insurance cost in USD, decimal string.
+  string insurance_cost = 7 [(buf.validate.field).string = {
+    max_len: 30
+    pattern: "^$|^[0-9]{1,12}(\\.[0-9]{1,6})?$"
+  }];
+  // Domestic cost in USD, decimal string.
+  string domestic_cost = 8 [(buf.validate.field).string = {
+    max_len: 30
+    pattern: "^$|^[0-9]{1,12}(\\.[0-9]{1,6})?$"
+  }];
+  // Estimated selling price in USD, decimal string.
+  string estimated_selling_price = 9 [(buf.validate.field).string = {
+    max_len: 30
+    pattern: "^$|^[0-9]{1,12}(\\.[0-9]{1,6})?$"
+  }];
+  // Total invoice in USD, decimal string. Output only (sum of item qty * price);
+  // ignored on input.
+  string total_invoice_usd = 10 [(buf.validate.field).string.max_len = 30];
+  // Remarks.
+  string remarks = 11 [(buf.validate.field).string.max_len = 4000];
+  // Product lines.
+  repeated AdviceItem items = 21 [(buf.validate.field).repeated.max_items = 200];
+}
+
+// DevelopmentRequest is a TQM Sample development request (COLOR or SAMPLE).
+message DevelopmentRequest {
+  // Numeric primary key.
+  int64 request_id = 1;
+  // COLOR or SAMPLE. Fixed at creation (derived from the detail set on Create).
+  TqmSampleRequestType type = 2;
+  // System-issued number (MGT-PD-NNN/YYYY or SMA-NNN/YYYY). Empty while DRAFT
+  // and never submitted. Output only (K5).
+  string request_no = 3;
+  // Current status.
+  TqmSampleRequestStatus status = 4;
+  // Revision counter, starts at 0, +1 on each Revise.
+  int32 revision = 5;
+  // Customer code from the finance customer master (TQ-05). Empty for a prospect.
+  string customer_code = 6;
+  // Customer name: master snapshot, or typed name for a prospect.
+  string customer_name = 7;
+  // True when the customer is not in the master yet (customer_code empty).
+  // Output only, derived.
+  bool is_prospect = 8;
+  // Parent request for a redevelopment child. 0 = none.
+  int64 parent_id = 9;
+  // Source COLOR request this SAMPLE was created from (K1). 0 = none.
+  int64 source_request_id = 10;
+  // Source lab variant within source_request_id (K1). 0 = none.
+  int64 source_variant_id = 11;
+  // Requester user id (the creator).
+  string requester = 12;
+  // Requester display name.
+  string requester_name = 13;
+  // Approver user id (Head of TQM). Empty until approved or rejected.
+  string approver = 14;
+  // Approver display name.
+  string approver_name = 15;
+  // Audit metadata.
+  common.v1.AuditInfo audit = 16;
+  // Type-specific detail; matches type.
+  oneof detail {
+    // COLOR detail.
+    ColorDetail color = 21;
+    // SAMPLE detail.
+    AdviceDetail advice = 22;
+  }
+}
+
+// DevelopmentRequestHistoryEntry records one status transition.
+message DevelopmentRequestHistoryEntry {
+  // Numeric primary key.
+  int64 history_id = 1;
+  // Request id.
+  int64 request_id = 2;
+  // Action that caused the transition (CREATE, SUBMIT, APPROVE, REJECT,
+  // REVISE, CANCEL, DUPLICATE, ...).
+  string action = 3;
+  // Status before; UNSPECIFIED for creation.
+  TqmSampleRequestStatus from_status = 4;
+  // Status after.
+  TqmSampleRequestStatus to_status = 5;
+  // Revision at the time of the transition.
+  int32 revision = 6;
+  // Acting user id.
+  string actor_user_id = 7;
+  // Acting user display name.
+  string actor_name = 8;
+  // Reason or note (reject / cancel reason, approve note).
+  string note = 9;
+  // Transition timestamp (ISO 8601).
+  string created_at = 10;
+}
+
+// =============================================================================
+// CRUD
+// =============================================================================
+
+// CreateRequestRequest creates a DRAFT request. The type is derived from the
+// detail that is set. request_no is never accepted (K5); requester is the
+// caller. parent_id / source_* are set only by dedicated actions (later phases).
+message CreateRequestRequest {
+  // Customer code from the finance customer master. Empty = prospect.
+  string customer_code = 1 [(buf.validate.field).string.max_len = 30];
+  // Customer name (master snapshot or prospect name).
+  string customer_name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+  // Type-specific detail; exactly one is required.
+  oneof detail {
+    option (buf.validate.oneof).required = true;
+    // Creates a COLOR request.
+    ColorDetail color = 21;
+    // Creates a SAMPLE request.
+    AdviceDetail advice = 22;
+  }
+}
+
+// CreateRequestResponse is the response for creating a request.
+message CreateRequestResponse {
+  common.v1.BaseResponse base = 1;
+  DevelopmentRequest data = 2;
+}
+
+// GetRequestRequest retrieves a request by id.
+message GetRequestRequest {
+  int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// GetRequestResponse is the response for retrieving a request.
+message GetRequestResponse {
+  common.v1.BaseResponse base = 1;
+  DevelopmentRequest data = 2;
+}
+
+// UpdateRequestRequest updates a DRAFT request. Unset fields are unchanged; a
+// set detail replaces the whole detail and must match the request type.
+// Type and request_no cannot be changed.
+message UpdateRequestRequest {
+  int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Updated customer code. Empty = prospect.
+  optional string customer_code = 2 [(buf.validate.field).string.max_len = 30];
+  // Updated customer name.
+  optional string customer_name = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+  // Replacement detail; unset = unchanged.
+  oneof detail {
+    // Replacement COLOR detail.
+    ColorDetail color = 21;
+    // Replacement SAMPLE detail.
+    AdviceDetail advice = 22;
+  }
+}
+
+// UpdateRequestResponse is the response for updating a request.
+message UpdateRequestResponse {
+  common.v1.BaseResponse base = 1;
+  DevelopmentRequest data = 2;
+}
+
+// ListRequestsRequest lists requests with filters, search, and pagination.
+message ListRequestsRequest {
+  // Page and page size.
+  common.v1.PaginationRequest pagination = 1;
+  // Search across request_no, customer name/code, and product.
+  string search = 2 [(buf.validate.field).string.max_len = 100];
+  // Filter by type. UNSPECIFIED = all.
+  TqmSampleRequestType type = 3;
+  // Filter by status. UNSPECIFIED = all.
+  TqmSampleRequestStatus status = 4;
+  // Filter by customer code. Empty = all.
+  string customer_code = 5 [(buf.validate.field).string.max_len = 30];
+  // Created on or after this date (YYYY-MM-DD). Empty = no lower bound.
+  string date_from = 6 [(buf.validate.field).string.pattern = "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$"];
+  // Created on or before this date (YYYY-MM-DD). Empty = no upper bound.
+  string date_to = 7 [(buf.validate.field).string.pattern = "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$"];
+  // Sort field.
+  string sort_by = 8 [(buf.validate.field).string = {
+    in: [
+      "",
+      "request_no",
+      "customer",
+      "status",
+      "type",
+      "created_at",
+      "updated_at"
+    ]
+  }];
+  // Sort direction.
+  string sort_order = 9 [(buf.validate.field).string = {
+    in: [
+      "",
+      "asc",
+      "desc"
+    ]
+  }];
+}
+
+// ListRequestsResponse is the response for listing requests.
+message ListRequestsResponse {
+  common.v1.BaseResponse base = 1;
+  repeated DevelopmentRequest data = 2;
+  common.v1.PaginationResponse pagination = 3;
+}
+
+// =============================================================================
+// ACTIONS
+// =============================================================================
+
+// SubmitRequestRequest submits a DRAFT request; the system issues request_no
+// on the first submit.
+message SubmitRequestRequest {
+  int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// SubmitRequestResponse is the response for submitting a request.
+message SubmitRequestResponse {
+  common.v1.BaseResponse base = 1;
+  DevelopmentRequest data = 2;
+}
+
+// ApproveRequestRequest approves a SUBMITTED request (Head of TQM, K6).
+message ApproveRequestRequest {
+  int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Optional approval note.
+  string note = 2 [(buf.validate.field).string.max_len = 2000];
+}
+
+// ApproveRequestResponse is the response for approving a request.
+message ApproveRequestResponse {
+  common.v1.BaseResponse base = 1;
+  DevelopmentRequest data = 2;
+}
+
+// RejectRequestRequest rejects a SUBMITTED request (Head of TQM, K6).
+message RejectRequestRequest {
+  int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Rejection reason (required).
+  string reason = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 2000
+  }];
+}
+
+// RejectRequestResponse is the response for rejecting a request.
+message RejectRequestResponse {
+  common.v1.BaseResponse base = 1;
+  DevelopmentRequest data = 2;
+}
+
+// ReviseRequestRequest moves a request back to DRAFT with revision + 1,
+// keeping a snapshot of the previous version in history.
+message ReviseRequestRequest {
+  int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Optional revision note.
+  string note = 2 [(buf.validate.field).string.max_len = 2000];
+}
+
+// ReviseRequestResponse is the response for revising a request.
+message ReviseRequestResponse {
+  common.v1.BaseResponse base = 1;
+  DevelopmentRequest data = 2;
+}
+
+// CancelRequestRequest cancels a request. A used number is never reused.
+message CancelRequestRequest {
+  int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Cancellation reason (required).
+  string reason = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 2000
+  }];
+}
+
+// CancelRequestResponse is the response for cancelling a request.
+message CancelRequestResponse {
+  common.v1.BaseResponse base = 1;
+  DevelopmentRequest data = 2;
+}
+
+// DuplicateRequestRequest copies a request into a new DRAFT (no number,
+// revision 0, requester = caller) (F2.5).
+message DuplicateRequestRequest {
+  int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// DuplicateRequestResponse returns the new DRAFT request.
+message DuplicateRequestResponse {
+  common.v1.BaseResponse base = 1;
+  DevelopmentRequest data = 2;
+}
+
+// ListRequestHistoryRequest lists the status history of a request.
+message ListRequestHistoryRequest {
+  int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// ListRequestHistoryResponse returns the history, oldest first.
+message ListRequestHistoryResponse {
+  common.v1.BaseResponse base = 1;
+  repeated DevelopmentRequestHistoryEntry data = 2;
+}
+
+// =============================================================================
+// SERVICE
+// =============================================================================
+
+// TqmSampleRequestService manages TQM Sample development requests.
+// Permissions: finance.tqmsample.request.{view,create,update,submit,approve,
+// reject,revise,cancel,duplicate}.
+service TqmSampleRequestService {
+  // CreateRequest creates a DRAFT request.
+  rpc CreateRequest(CreateRequestRequest) returns (CreateRequestResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/requests"
+      body: "*"
+    };
+  }
+  // GetRequest retrieves a request by id.
+  rpc GetRequest(GetRequestRequest) returns (GetRequestResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/requests/{request_id}"};
+  }
+  // UpdateRequest updates a DRAFT request.
+  rpc UpdateRequest(UpdateRequestRequest) returns (UpdateRequestResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/finance/tqm-sample/requests/{request_id}"
+      body: "*"
+    };
+  }
+  // ListRequests lists requests with filters and pagination.
+  rpc ListRequests(ListRequestsRequest) returns (ListRequestsResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/requests"};
+  }
+  // SubmitRequest submits a DRAFT request and issues its number.
+  rpc SubmitRequest(SubmitRequestRequest) returns (SubmitRequestResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/requests/{request_id}/submit"
+      body: "*"
+    };
+  }
+  // ApproveRequest approves a SUBMITTED request.
+  rpc ApproveRequest(ApproveRequestRequest) returns (ApproveRequestResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/requests/{request_id}/approve"
+      body: "*"
+    };
+  }
+  // RejectRequest rejects a SUBMITTED request with a reason.
+  rpc RejectRequest(RejectRequestRequest) returns (RejectRequestResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/requests/{request_id}/reject"
+      body: "*"
+    };
+  }
+  // ReviseRequest moves a request back to DRAFT with revision + 1.
+  rpc ReviseRequest(ReviseRequestRequest) returns (ReviseRequestResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/requests/{request_id}/revise"
+      body: "*"
+    };
+  }
+  // CancelRequest cancels a request with a reason.
+  rpc CancelRequest(CancelRequestRequest) returns (CancelRequestResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/requests/{request_id}/cancel"
+      body: "*"
+    };
+  }
+  // DuplicateRequest copies a request into a new DRAFT.
+  rpc DuplicateRequest(DuplicateRequestRequest) returns (DuplicateRequestResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/requests/{request_id}/duplicate"
+      body: "*"
+    };
+  }
+  // ListRequestHistory lists the status history of a request.
+  rpc ListRequestHistory(ListRequestHistoryRequest) returns (ListRequestHistoryResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/requests/{request_id}/history"};
+  }
+}
