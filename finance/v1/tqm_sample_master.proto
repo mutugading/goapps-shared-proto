@@ -46,6 +46,9 @@ message TqmSampleLookup {
   int32 sort_order = 5;
   // Whether the value can be picked for new data.
   bool is_active = 6;
+  // Decimal places for CURRENCY lookups (0-6); 0 for every other category.
+  // Output only: set by the legacy import, not by Create/Update.
+  int32 decimal_places = 7;
   // Audit metadata.
   common.v1.AuditInfo audit = 16;
 }
