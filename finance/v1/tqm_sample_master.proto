@@ -50,12 +50,12 @@ message TqmSampleLookup {
   common.v1.AuditInfo audit = 16;
 }
 
-// TqmSampleBaseColor is a base color family. Its numeric code is the prefix of
-// every color code generated under it (legacy TQMCDM05).
+// TqmSampleBaseColor is a base color family. Its code is the prefix of every
+// color code generated under it (legacy TQMCDM05).
 message TqmSampleBaseColor {
   // Numeric primary key.
   int64 base_color_id = 1;
-  // Numeric code (e.g. "1"). Immutable after creation.
+  // Code, free text (e.g. "1"). Immutable after creation.
   string code = 2;
   // Display name (e.g. "RED").
   string name = 3;
@@ -349,11 +349,10 @@ message GetTqmSampleBaseColorResponse {
 
 // CreateTqmSampleBaseColorRequest creates a base color.
 message CreateTqmSampleBaseColorRequest {
-  // Numeric code, unique (e.g. "1").
+  // Code, free text, unique (e.g. "1").
   string code = 1 [(buf.validate.field).string = {
     min_len: 1
-    max_len: 6
-    pattern: "^[0-9]+$"
+    max_len: 20
   }];
   // Display name.
   string name = 2 [(buf.validate.field).string = {

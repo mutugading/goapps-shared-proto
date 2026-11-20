@@ -154,7 +154,7 @@ message TqmSampleAdviceItem {
   }];
   // Quantity unit (e.g. KG, PCS).
   string qty_uom = 7 [(buf.validate.field).string.max_len = 20];
-  // Unit price in USD, decimal string.
+  // Unit price in the advice's currency_code, decimal string.
   string price = 8 [(buf.validate.field).string = {
     max_len: 30
     pattern: "^$|^[0-9]{1,12}(\\.[0-9]{1,6})?$"
@@ -226,26 +226,32 @@ message TqmSampleAdviceDetail {
   string ship_address = 5 [(buf.validate.field).string.max_len = 1000];
   // Send reason (lookup SEND_REASON, e.g. FREE_OF_CHARGE, TRIAL).
   string send_reason = 6 [(buf.validate.field).string.max_len = 30];
-  // Insurance cost in USD, decimal string.
+  // Insurance cost in currency_code, decimal string.
   string insurance_cost = 7 [(buf.validate.field).string = {
     max_len: 30
     pattern: "^$|^[0-9]{1,12}(\\.[0-9]{1,6})?$"
   }];
-  // Domestic cost in USD, decimal string.
+  // Domestic cost in currency_code, decimal string.
   string domestic_cost = 8 [(buf.validate.field).string = {
     max_len: 30
     pattern: "^$|^[0-9]{1,12}(\\.[0-9]{1,6})?$"
   }];
-  // Estimated selling price in USD, decimal string.
+  // Estimated selling price in currency_code, decimal string.
   string estimated_selling_price = 9 [(buf.validate.field).string = {
     max_len: 30
     pattern: "^$|^[0-9]{1,12}(\\.[0-9]{1,6})?$"
   }];
-  // Total invoice in USD, decimal string. Output only (sum of item qty * price);
-  // ignored on input.
-  string total_invoice_usd = 10 [(buf.validate.field).string.max_len = 30];
+  // Total invoice in currency_code, decimal string. Output only (sum of item
+  // qty * price); ignored on input.
+  string total_invoice = 10 [(buf.validate.field).string.max_len = 30];
   // Remarks.
   string remarks = 11 [(buf.validate.field).string.max_len = 4000];
+  // Currency of every money field on this advice and its items (Oracle
+  // MGTDAT.FM_CURRENCY.CURR_CODE). Empty on input = USD.
+  string currency_code = 12 [(buf.validate.field).string = {
+    max_len: 10
+    pattern: "^$|^[A-Z0-9]{1,10}$"
+  }];
   // Product lines.
   repeated TqmSampleAdviceItem items = 21 [(buf.validate.field).repeated.max_items = 200];
 }
