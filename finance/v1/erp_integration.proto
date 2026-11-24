@@ -400,6 +400,14 @@ message ErpCoverageLine {
   string cost_usd = 6;
   ErpCoverageStatus status = 7;
   string message = 8;
+  // ERP shade code of the demand combo.
+  string shade_code = 9;
+  // Shade display name (from the ADJ demand snapshot).
+  string shade_name = 10;
+  // ERP item display name (from the ADJ demand snapshot).
+  string item_name = 11;
+  // Grade codes of the combo.
+  repeated string grade_codes = 12;
 }
 
 // ErpStdCostRow is one derived standard cost row.
