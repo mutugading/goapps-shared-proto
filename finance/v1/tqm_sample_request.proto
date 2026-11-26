@@ -332,15 +332,20 @@ message TqmSampleRequestHistoryEntry {
 
 // CreateTqmSampleRequestRequest creates a DRAFT request. The type is derived from the
 // detail that is set. request_no is never accepted (K5); requester is the
-// caller. parent_id / source_* are set only by dedicated actions (later phases).
+// caller. parent_id and source_request_id are immutable after create;
+// source_variant_id is set only by a dedicated action (later phase).
 message CreateTqmSampleRequestRequest {
   // Customer code from the finance customer master. Empty = prospect.
-  string customer_code = 1 [(buf.validate.field).string.max_len = 30];
+  string customer_code = 1 [(buf.validate.field).string.max_len = 50];
   // Customer name (master snapshot or prospect name).
   string customer_name = 2 [(buf.validate.field).string = {
     min_len: 1
     max_len: 200
   }];
+  // Parent request (redevelopment child, same type). 0 = none.
+  int64 parent_id = 3 [(buf.validate.field).int64.gte = 0];
+  // Source APPROVED COLOR request of a SAMPLE (K1). 0 = none.
+  int64 source_request_id = 4 [(buf.validate.field).int64.gte = 0];
   // Type-specific detail; exactly one is required.
   oneof detail {
     option (buf.validate.oneof).required = true;
@@ -374,7 +379,7 @@ message GetTqmSampleRequestResponse {
 message UpdateTqmSampleRequestRequest {
   int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
   // Updated customer code. Empty = prospect.
-  optional string customer_code = 2 [(buf.validate.field).string.max_len = 30];
+  optional string customer_code = 2 [(buf.validate.field).string.max_len = 50];
   // Updated customer name.
   optional string customer_name = 3 [(buf.validate.field).string = {
     min_len: 1
@@ -406,7 +411,7 @@ message ListTqmSampleRequestsRequest {
   // Filter by status. UNSPECIFIED = all.
   TqmSampleRequestStatus status = 4;
   // Filter by customer code. Empty = all.
-  string customer_code = 5 [(buf.validate.field).string.max_len = 30];
+  string customer_code = 5 [(buf.validate.field).string.max_len = 50];
   // Created on or after this date (YYYY-MM-DD). Empty = no lower bound.
   string date_from = 6 [(buf.validate.field).string.pattern = "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$"];
   // Created on or before this date (YYYY-MM-DD). Empty = no upper bound.
