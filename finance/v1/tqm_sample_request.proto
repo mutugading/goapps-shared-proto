@@ -496,6 +496,10 @@ message ReviseTqmSampleRequestRequest {
   int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
   // Optional revision note.
   string note = 2 [(buf.validate.field).string.max_len = 2000];
+  // Status the caller saw. When set and the request is no longer in it (e.g.
+  // approved meanwhile), the revise fails with FailedPrecondition.
+  // UNSPECIFIED = no check.
+  TqmSampleRequestStatus expected_status = 3 [(buf.validate.field).enum.defined_only = true];
 }
 
 // ReviseTqmSampleRequestResponse is the response for revising a request.
@@ -512,6 +516,10 @@ message CancelTqmSampleRequestRequest {
     min_len: 1
     max_len: 2000
   }];
+  // Status the caller saw. When set and the request is no longer in it (e.g.
+  // approved meanwhile), the cancel fails with FailedPrecondition.
+  // UNSPECIFIED = no check.
+  TqmSampleRequestStatus expected_status = 3 [(buf.validate.field).enum.defined_only = true];
 }
 
 // CancelTqmSampleRequestResponse is the response for cancelling a request.
