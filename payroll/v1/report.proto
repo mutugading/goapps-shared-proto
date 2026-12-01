@@ -24,6 +24,14 @@ enum ReportKind {
   // Bank transfer file (F-1, Mandiri): cover letter + DETAIL. Only for an
   // APPROVED or CLOSED period; employees failing the pre-check are left out.
   REPORT_KIND_BANK = 2;
+  // Overtime workbook (SALARY003, D-87): one sheet per department, paid and
+  // actual hours, rupiah per column. Also available for a period that is not
+  // yet APPROVED.
+  REPORT_KIND_OVERTIME = 3;
+  // Master reconciliation (SALARY005, D-87): fixed-income components compared
+  // between two periods (yymm_before and yymm). Also available for a period
+  // that is not yet APPROVED.
+  REPORT_KIND_SALARY_RECON = 4;
 }
 
 // ExportReportRequest selects the ACTIVE run of the period to export.
@@ -43,6 +51,15 @@ message ExportReportRequest {
   // Transfer date YYYY-MM-DD (cover letter of the bank file). Required for BANK,
   // ignored for RECO.
   string transfer_date = 4 [(buf.validate.field).string.pattern = "^(|\\d{4}-\\d{2}-\\d{2})$"];
+  // Comparison period YYYYMM (D-87). 0 = not used. Required for SALARY_RECON
+  // (must be earlier than yymm; validated in the handler), ignored otherwise.
+  int32 yymm_before = 5 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 999912
+  }];
+  // Department filter (D-87). Empty = all departments. Used by OVERTIME,
+  // ignored otherwise.
+  string dept = 6 [(buf.validate.field).string.max_len = 30];
 }
 
 // ExportReportResponse contains the xlsx file.
