@@ -2500,10 +2500,11 @@ message DuplicateMBSpinRequest {
   // source LDR values are copied as before.
   optional double mbs_run_ldr_pct = 7 [(buf.validate.field).double.gt = 0];
   // Optional target cross section code for the clone (master cross-section
-  // code, e.g. "TBL"). When set and different from the source, the clone's
-  // ldr_calculated is rescaled from the parent's calculated LDR by the
-  // cross-section factor; adjustment and run_ldr are left NULL. Absent means
-  // the source cross section is copied.
+  // code, e.g. "TBL"); an unknown/inactive code is rejected. Absent means the
+  // source cross section is copied. The cross section never changes the LDR
+  // (conversion is display-only): without mbs_run_ldr_pct the clone's
+  // ldr_calculated is the source's calculated LDR scaled by denier/filament,
+  // with adjustment and run_ldr left NULL.
   optional string mbs_cross_section = 8 [(buf.validate.field).string = {
     min_len: 1
     max_len: 20
