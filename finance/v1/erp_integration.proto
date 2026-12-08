@@ -424,6 +424,33 @@ message ErpStdCostRow {
   string message = 10;
   string grade_code = 11;
   string shade_code = 12;
+  // Detail components from cst_erp_std_cost (decimals as 5 dp strings).
+  string item_name = 13;
+  string shade_name = 14;
+  string grade_group = 15;
+  string prod_type = 16;
+  string fg_type = 17;
+  string chp_item_code = 18;
+  string chp_cost = 19;
+  string chp_con_kg = 20;
+  string ax_conv_cost = 21;
+  string ax_cost = 22;
+  string conv_cost = 23;
+  string selling_price = 24;
+  string value_loss = 25;
+  string prod_value_loss = 26;
+  int64 ax_cost_sys_id = 27;
+  int32 ax_cost_version = 28;
+  int64 product_sys_id = 29;
+  // Legacy backtest comparison (cst_erp_backtest_line), empty when no line.
+  string legacy_rate = 30;
+  string legacy_delta = 31;
+  string legacy_delta_pct = 32;
+  string backtest_class = 33;
+  // Adjusted demand quantity (kg) summed over transaction codes.
+  string qty_kg = 34;
+  // Validation issue messages (cesc_validation).
+  repeated string issues = 35;
 }
 
 // ErpOracleCall is one audited Oracle call.
@@ -696,6 +723,18 @@ message ListErpStdCostRequest {
   string basis = 4;
   string status = 5;
   common.v1.PaginationRequest pagination = 6;
+  // Case-insensitive contains match on item code or item name.
+  string search = 7 [(buf.validate.field).string.max_len = 64];
+  // Backtest class filter; empty = all.
+  string backtest_class = 8 [(buf.validate.field).string = {
+    in: [
+      "",
+      "MATCH",
+      "DIFF",
+      "ONLY_GOAPPS",
+      "ONLY_LEGACY"
+    ]
+  }];
 }
 
 message ListErpStdCostResponse {
