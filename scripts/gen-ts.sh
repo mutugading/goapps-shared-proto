@@ -16,15 +16,15 @@ echo "Proto directory: $PROTO_DIR"
 echo "Output directory: $OUTPUT_DIR"
 echo ""
 
-# Check if ts-proto is installed in frontend
-if [ ! -f "$FRONTEND_DIR/node_modules/.bin/protoc-gen-ts_proto" ]; then
-    echo "Error: ts-proto not found in frontend node_modules"
-    echo "Run 'npm install' in goapps-frontend first"
-    exit 1
-fi
-
 # Add frontend node_modules/.bin to PATH for buf to find protoc-gen-ts_proto
 export PATH="$FRONTEND_DIR/node_modules/.bin:$PATH"
+
+# ts-proto may come from frontend node_modules or from PATH (e.g. CI)
+if ! command -v protoc-gen-ts_proto >/dev/null 2>&1; then
+    echo "Error: protoc-gen-ts_proto not found on PATH or in frontend node_modules"
+    echo "Run 'npm ci' in goapps-frontend first"
+    exit 1
+fi
 
 # Create output directory if it doesn't exist
 mkdir -p "$OUTPUT_DIR"
@@ -32,8 +32,8 @@ mkdir -p "$OUTPUT_DIR"
 # Change to proto directory
 cd "$PROTO_DIR"
 
-echo "Step 1: Updating buf dependencies..."
-buf dep update
+# Uses the committed buf.lock; deps are bumped deliberately via `buf dep update` in its own commit.
+echo "Step 1: Using committed buf.lock (no dep update)"
 
 echo ""
 echo "Step 2: Formatting proto files..."
