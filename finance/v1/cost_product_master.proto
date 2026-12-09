@@ -359,6 +359,36 @@ message ListRMDenierOverridesResponse {
   repeated DuplicateProductRef duplicate_products = 3;
 }
 
+// ListCostProductRmUsagesRequest lists parent products whose routing consumes the given product as RM.
+message ListCostProductRmUsagesRequest {
+  int64 product_sys_id = 1 [(buf.validate.field).int64.gt = 0];
+  string search = 2 [(buf.validate.field).string.max_len = 200]; // parent code/name/erp code
+  bool include_inactive = 3; // default: active parents only
+  common.v1.PaginationRequest pagination = 4;
+}
+
+// CostProductRmUsage is one parent product (and its routing) that uses the RM.
+message CostProductRmUsage {
+  int64 parent_product_sys_id = 1;
+  string parent_product_code = 2;
+  string parent_product_name = 3;
+  string parent_product_type_code = 4;
+  string parent_product_type_name = 5;
+  string parent_shade_code = 6;
+  string parent_erp_item_code = 7;
+  bool parent_is_active = 8;
+  double ratio = 9; // summed route RM ratio within the parent's own routing
+  int64 route_head_id = 10;
+  string routing_status = 11;
+  int32 routing_version = 12;
+}
+
+message ListCostProductRmUsagesResponse {
+  common.v1.BaseResponse base = 1;
+  repeated CostProductRmUsage data = 2;
+  common.v1.PaginationResponse pagination = 3;
+}
+
 message UpsertRMDenierOverrideRequest {
   int64 product_sys_id = 1 [(buf.validate.field).int64.gt = 0];
   string rm_type = 2 [(buf.validate.field).string = {
@@ -464,6 +494,11 @@ service CostProductMasterService {
 
   rpc ListRMDenierOverrides(ListRMDenierOverridesRequest) returns (ListRMDenierOverridesResponse) {
     option (google.api.http) = {get: "/api/v1/finance/cost-product-master/{product_sys_id}/rm-denier-overrides"};
+  }
+
+  // ListCostProductRmUsages lists parent products that use this product as a raw material.
+  rpc ListCostProductRmUsages(ListCostProductRmUsagesRequest) returns (ListCostProductRmUsagesResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/cost-product-master/{product_sys_id}/rm-usages"};
   }
 
   rpc UpsertRMDenierOverride(UpsertRMDenierOverrideRequest) returns (UpsertRMDenierOverrideResponse) {
