@@ -24,6 +24,8 @@ jobs:
       - name: Setup Buf
         uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1
         with:
+          # Pinned to the action default actually in use; TS output (bundled google/protobuf/*.ts) depends on buf version.
+          version: "1.50.0"
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Lint proto files
@@ -69,6 +71,8 @@ jobs:
       - name: Setup Buf
         uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1
         with:
+          # Pinned to the action default actually in use; TS output (bundled google/protobuf/*.ts) depends on buf version.
+          version: "1.50.0"
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install pinned protoc plugins
@@ -106,3 +110,65 @@ jobs:
             exit 1
           fi
           echo "✅ Generated output matches goapps-backend@main"
+
+  generate-diff-ts:
+    name: Generate Diff Check (TypeScript)
+    runs-on: ubuntu-latest
+    # Same idea as generate-diff, for ts-proto output in goapps-frontend.
+    # ts-proto version comes from the frontend package-lock (the source of truth).
+    steps:
+      - name: Checkout proto repo
+        uses: actions/checkout@v4
+        with:
+          path: goapps-shared-proto
+
+      # gen-ts.sh writes to ../goapps-frontend, so check it out as a SIBLING.
+      - name: Checkout frontend repo (codegen output target)
+        uses: actions/checkout@v4
+        with:
+          repository: mutugading/goapps-frontend
+          path: goapps-frontend
+          ref: main
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Setup Buf
+        uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1
+        with:
+          # Pinned to the action default actually in use; TS output (bundled google/protobuf/*.ts) depends on buf version.
+          version: "1.50.0"
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install ts-proto (version from frontend package-lock)
+        run: |
+          V="$(jq -r '.packages["node_modules/ts-proto"].version' goapps-frontend/package-lock.json)"
+          npm install --prefix "$RUNNER_TEMP/tsp" "ts-proto@$V"
+          echo "$RUNNER_TEMP/tsp/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Generate TypeScript code
+        working-directory: goapps-shared-proto
+        run: scripts/gen-ts.sh
+
+      - name: Fail if generated output drifted
+        working-directory: goapps-frontend
+        run: |
+          if [ -n "$(git status --porcelain -- src/types/generated)" ]; then
+            {
+              echo "### TypeScript generated code drift detected"
+              echo ""
+              echo "Regenerating with \`scripts/gen-ts.sh\` differs from"
+              echo "\`goapps-frontend@main:src/types/generated/\`. Regenerate and commit it in the frontend."
+              echo ""
+              echo '```diff'
+              git --no-pager diff --stat -- src/types/generated
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Generated TS in goapps-frontend/src/types/generated differs after regeneration"
+            git --no-pager diff --stat -- src/types/generated
+            git status --porcelain -- src/types/generated
+            exit 1
+          fi
+          echo "✅ Generated output matches goapps-frontend@main"
