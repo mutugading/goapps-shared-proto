@@ -138,6 +138,11 @@ deps:
   - buf.build/bufbuild/protovalidate      # buf.validate field validation
 ```
 
+> Gen scripts use the committed `buf.lock` (no `buf dep update`; bump deps deliberately in their own commit).
+> `gen-ts.sh` takes ts-proto from FE `node_modules` or PATH; the version is pinned in FE `package-lock.json` (run `npm ci` in FE first).
+> CI `generate-diff-ts` enforces that FE `src/types/generated` matches regeneration.
+> Buf CLI is pinned in CI (`version: "1.50.0"`); use the same locally — bundled `google/protobuf/*.ts` output differs across buf versions.
+
 ### buf.gen.yaml (Go backend)
 
 Generates 4 types of output using remote Buf plugins:

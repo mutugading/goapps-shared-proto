@@ -12,9 +12,7 @@ echo "Proto directory: $PROTO_DIR"
 
 cd "$PROTO_DIR"
 
-# Update buf dependencies
-echo "📦 Updating buf dependencies..."
-buf dep update
+# Uses the committed buf.lock; deps are bumped deliberately via `buf dep update` in its own commit.
 
 # Format proto files
 echo "📝 Formatting proto files..."
