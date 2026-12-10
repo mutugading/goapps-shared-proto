@@ -115,7 +115,7 @@ jobs:
     name: Generate Diff Check (TypeScript)
     runs-on: ubuntu-latest
     # Same idea as generate-diff, for ts-proto output in goapps-frontend.
-    # ts-proto version comes from the frontend package-lock (the source of truth).
+    # ts-proto + its deps come from the frontend package-lock (the source of truth).
     steps:
       - name: Checkout proto repo
         uses: actions/checkout@v4
@@ -133,7 +133,9 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 24
+          cache: npm
+          cache-dependency-path: goapps-frontend/package-lock.json
 
       - name: Setup Buf
         uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1
@@ -142,11 +144,12 @@ jobs:
           version: "1.50.0"
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Install ts-proto (version from frontend package-lock)
-        run: |
-          V="$(jq -r '.packages["node_modules/ts-proto"].version' goapps-frontend/package-lock.json)"
-          npm install --prefix "$RUNNER_TEMP/tsp" "ts-proto@$V"
-          echo "$RUNNER_TEMP/tsp/node_modules/.bin" >> "$GITHUB_PATH"
+      # Full lockfile install: ts-proto's transitive deps (ts-poet, @bufbuild/protobuf)
+      # also change the output, so `npm install ts-proto@X` alone is not reproducible.
+      # gen-ts.sh picks protoc-gen-ts_proto from goapps-frontend/node_modules/.bin.
+      - name: Install frontend deps (exact package-lock)
+        working-directory: goapps-frontend
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Generate TypeScript code
         working-directory: goapps-shared-proto
