@@ -116,6 +116,19 @@ service ErpIntegrationService {
     option (google.api.http) = {get: "/api/v1/finance/erp-integration/batches/{batch_id}/std-cost"};
   }
 
+  // ListErpAdjControlReport is the read-only pre-valuate control report: ADJ demand
+  // vs derived std cost per txn/item/grade/shade (PG only, no Oracle I/O).
+  // Permission: finance.cost.erpintegration.view
+  rpc ListErpAdjControlReport(ListErpAdjControlReportRequest) returns (ListErpAdjControlReportResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/erp-integration/batches/{batch_id}/adj-control-report"};
+  }
+
+  // ExportErpAdjControlReport exports the control report as xlsx.
+  // Permission: finance.cost.erpintegration.export
+  rpc ExportErpAdjControlReport(ExportErpAdjControlReportRequest) returns (ExportErpAdjControlReportResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/erp-integration/batches/{batch_id}/adj-control-report/export"};
+  }
+
   // PreviewErpPush returns control totals, row count and hash (no Oracle I/O).
   // Permission: finance.cost.erpintegration.push
   rpc PreviewErpPush(PreviewErpPushRequest) returns (PreviewErpPushResponse) {
@@ -741,6 +754,79 @@ message ListErpStdCostResponse {
   common.v1.BaseResponse base = 1;
   repeated ErpStdCostRow data = 2;
   common.v1.PaginationResponse pagination = 3;
+}
+
+// ErpAdjControlRow is one pre-valuate control line (decimals as strings, 5 dp).
+message ErpAdjControlRow {
+  string txn_code = 1;
+  string item_code = 2;
+  string item_name = 3;
+  // grade1 = grade_code, grade2 = shade_code.
+  string grade1 = 4;
+  string grade2 = 5;
+  int32 item_count = 6;
+  string qty_kg = 7;
+  string old_min_rate = 8;
+  string old_max_rate = 9;
+  string old_value = 10;
+  // Derived std cost; empty when NOT_COVERED.
+  string new_rate = 11;
+  // Round5(qty_kg * new_rate); empty when NOT_COVERED.
+  string new_value = 12;
+  // new_value - old_value (old_value NULL counts as 0); empty when NOT_COVERED.
+  string delta = 13;
+  // NOT_COVERED, RATE_GT_20, POSTED.
+  repeated string flags = 14;
+}
+
+// ErpAdjControlTotals sums the (filtered) control rows.
+message ErpAdjControlTotals {
+  int32 row_count = 1;
+  string qty_kg = 2;
+  string old_value = 3;
+  string new_value = 4;
+  string delta = 5;
+  int32 not_covered_count = 6;
+  int32 rate_gt_20_count = 7;
+  int32 posted_count = 8;
+}
+
+message ListErpAdjControlReportRequest {
+  int64 batch_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Only rows carrying this flag; empty = all rows.
+  string flag = 2 [(buf.validate.field).string = {
+    in: [
+      "",
+      "NOT_COVERED",
+      "RATE_GT_20",
+      "POSTED"
+    ]
+  }];
+}
+
+// The response returns every row (no pagination).
+message ListErpAdjControlReportResponse {
+  common.v1.BaseResponse base = 1;
+  repeated ErpAdjControlRow data = 2;
+  ErpAdjControlTotals totals = 3;
+}
+
+message ExportErpAdjControlReportRequest {
+  int64 batch_id = 1 [(buf.validate.field).int64.gt = 0];
+  string flag = 2 [(buf.validate.field).string = {
+    in: [
+      "",
+      "NOT_COVERED",
+      "RATE_GT_20",
+      "POSTED"
+    ]
+  }];
+}
+
+message ExportErpAdjControlReportResponse {
+  common.v1.BaseResponse base = 1;
+  bytes file_content = 2;
+  string file_name = 3;
 }
 
 message PreviewErpPushRequest {
