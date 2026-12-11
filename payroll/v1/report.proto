@@ -32,6 +32,13 @@ enum ReportKind {
   // between two periods (yymm_before and yymm). Also available for a period
   // that is not yet APPROVED.
   REPORT_KIND_SALARY_RECON = 4;
+  // Payslip PDFs (F-3, D-92). Only for an APPROVED or CLOSED period (ENGINE run).
+  // With nik: one PDF; without: a zip of the division. Every PDF is encrypted
+  // with the employee's date of birth (DDMMYYYY) as password.
+  REPORT_KIND_PAYSLIP = 5;
+  // Annual PPh workbook per division (PPHSLIP01, D-92): months of the year of
+  // yymm, CLOSED periods only.
+  REPORT_KIND_PPH_ANNUAL = 6;
 }
 
 // ExportReportRequest selects the ACTIVE run of the period to export.
@@ -60,12 +67,18 @@ message ExportReportRequest {
   // Department filter (D-87). Empty = all departments. Used by OVERTIME,
   // ignored otherwise.
   string dept = 6 [(buf.validate.field).string.max_len = 30];
+  // Employee number (D-92). Empty = whole division. Used by PAYSLIP only (one
+  // PDF), ignored otherwise.
+  string nik = 7 [(buf.validate.field).string = {
+    max_len: 15
+    pattern: "^(|[0-9A-Za-z]+)$"
+  }];
 }
 
-// ExportReportResponse contains the xlsx file.
+// ExportReportResponse contains the exported file (xlsx, pdf, or zip; see file_name).
 message ExportReportResponse {
   common.v1.BaseResponse base = 1;
-  // Excel file content as bytes.
+  // File content as bytes.
   bytes file_content = 2;
   // Suggested filename, e.g. bank_SOLO_202701.xlsx.
   string file_name = 3;
