@@ -39,6 +39,13 @@ enum ReportKind {
   // Annual PPh workbook per division (PPHSLIP01, D-92): months of the year of
   // yymm, CLOSED periods only.
   REPORT_KIND_PPH_ANNUAL = 6;
+  // Monthly PPh slip PDFs (D-93): TER or annual calculation detail per
+  // employee. Only for an APPROVED or CLOSED period (ENGINE run). With nik: one
+  // PDF; without: a zip of the division. Encrypted like PAYSLIP.
+  REPORT_KIND_PPH_MONTHLY = 7;
+  // December settlement PPh slip PDFs (D-93): annual calculation of the year of
+  // yymm (December, or the leaving month). Same delivery as PPH_MONTHLY.
+  REPORT_KIND_PPH_DEC_SETTLE = 8;
 }
 
 // ExportReportRequest selects the ACTIVE run of the period to export.
@@ -67,8 +74,9 @@ message ExportReportRequest {
   // Department filter (D-87). Empty = all departments. Used by OVERTIME,
   // ignored otherwise.
   string dept = 6 [(buf.validate.field).string.max_len = 30];
-  // Employee number (D-92). Empty = whole division. Used by PAYSLIP only (one
-  // PDF), ignored otherwise.
+  // Employee number (D-92, D-93). Empty = whole division. Used by PAYSLIP,
+  // PPH_MONTHLY, PPH_DEC_SETTLE (one PDF instead of a zip) and PPH_ANNUAL (one
+  // PDF instead of the division workbook), ignored otherwise.
   string nik = 7 [(buf.validate.field).string = {
     max_len: 15
     pattern: "^(|[0-9A-Za-z]+)$"
