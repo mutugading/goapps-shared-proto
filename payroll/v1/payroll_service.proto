@@ -5,6 +5,7 @@ package payroll.v1;
 import "google/api/annotations.proto";
 import "payroll/v1/component.proto";
 import "payroll/v1/employee_component.proto";
+import "payroll/v1/gl.proto";
 import "payroll/v1/master.proto";
 import "payroll/v1/report.proto";
 import "payroll/v1/run.proto";
@@ -207,5 +208,25 @@ service PayrollService {
   // ExportReport returns the reco or bank xlsx of a period, audited (07§6, T030d, D-67).
   rpc ExportReport(ExportReportRequest) returns (ExportReportResponse) {
     option (google.api.http) = {get: "/api/v1/payroll/reports/export"};
+  }
+
+  // ---------------------------------------------------------------------------
+  // GL read (D-97, T124)
+  // ---------------------------------------------------------------------------
+  // PreviewGLJournal returns the GL journal of a period as JSON (rows, totals, problems), audited, nothing stored.
+  rpc PreviewGLJournal(PreviewGLJournalRequest) returns (PreviewGLJournalResponse) {
+    option (google.api.http) = {get: "/api/v1/payroll/gl/preview"};
+  }
+  rpc ListGLSetups(ListGLSetupsRequest) returns (ListGLSetupsResponse) {
+    option (google.api.http) = {get: "/api/v1/payroll/gl/setups"};
+  }
+  rpc ListGLGroupMaps(ListGLGroupMapsRequest) returns (ListGLGroupMapsResponse) {
+    option (google.api.http) = {get: "/api/v1/payroll/gl/group-maps"};
+  }
+  rpc ListFxRates(ListFxRatesRequest) returns (ListFxRatesResponse) {
+    option (google.api.http) = {get: "/api/v1/payroll/gl/fx-rates"};
+  }
+  rpc ListGLExports(ListGLExportsRequest) returns (ListGLExportsResponse) {
+    option (google.api.http) = {get: "/api/v1/payroll/gl/exports"};
   }
 }

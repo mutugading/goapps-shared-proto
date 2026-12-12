@@ -1,0 +1,259 @@
+syntax = "proto3";
+
+package payroll.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+
+// =============================================================================
+// Payroll GL read RPCs (D-97, T124): journal preview as JSON, GL setup, group
+// map, FX rates and export history. Read only. Every RPC needs
+// payroll.report.data.view (rpcPermissions) and payroll.gl.export.execute (in
+// the handler); PreviewGLJournal and ListGLExports also need
+// payroll.salary.amount.view because they carry nominals. Money and rates are
+// decimal strings, never floats. Lists use a keyset cursor (empty next_cursor =
+// last page), limit 0 = 50, max 200.
+// =============================================================================
+
+// GLJournalRow is one line of the `upload` sheet (SALARY001 layout, 11§4.4), in
+// sheet order.
+message GLJournalRow {
+  string dept = 1;
+  // Level/status group (Level_Status column).
+  string status = 2;
+  // GL group.
+  string group = 3;
+  // Cost group column ("MGT MB Contract").
+  string cost_group = 4;
+  string main = 5; // Main account.
+  string sub = 6; // Sub account, empty = none.
+  string drcr = 7; // D or C.
+  string desc = 8;
+  string fc = 9; // Foreign-currency amount (decimal string).
+  string lc = 10; // Local-currency amount = ROUND(fc x rate, 2) (decimal string).
+}
+
+// GLAccountTotal sums the journal per (main, sub, drcr), the `Check` sheet.
+message GLAccountTotal {
+  string main = 1;
+  string sub = 2;
+  string drcr = 3;
+  string fc = 4;
+  int32 rows = 5;
+}
+
+// GLProblem is one reason the journal cannot be built. nik is shown to the
+// caller only; it never goes to a log or the audit row (D-97 butir 3).
+message GLProblem {
+  string code = 1;
+  string nik = 2;
+  string detail = 3;
+}
+
+message PreviewGLJournalRequest {
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  int32 yymm = 2 [(buf.validate.field).int32 = {
+    gte: 190001
+    lte: 999912
+  }];
+  string division = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+  }];
+}
+
+// PreviewGLJournalResponse holds either the journal (rows, totals) or the
+// problems that stop it (problems only, rows empty); both are an OK response.
+message PreviewGLJournalResponse {
+  common.v1.BaseResponse base = 1;
+  repeated GLJournalRow rows = 2;
+  repeated GLAccountTotal account_totals = 3;
+  string debit = 4; // Sum of D rows (FC).
+  string credit = 5; // Sum of C rows (FC).
+  string lc_debit = 6;
+  string lc_credit = 7;
+  string net_pay = 8;
+  int32 nik_count = 9;
+  string rate = 10; // BOOK rate used, full precision.
+  repeated GLProblem problems = 11;
+}
+
+// GLSetup is one pyr_gl_setup row (pgs_legacy_row is not sent).
+message GLSetup {
+  int64 id = 1;
+  int32 company_id = 2;
+  string division = 3;
+  string journal_type = 4; // GAJI, THR, BONUS.
+  string gl_group = 5;
+  string cost_group = 6; // Empty = all.
+  int64 component_sysid = 7; // 0 = none.
+  string line_kind = 8;
+  string account_main = 9;
+  string account_sub = 10;
+  bool sub_from_employee = 11;
+  string drcr = 12;
+  string description = 13;
+  int32 valid_from = 14; // YYYYMM.
+  int32 valid_to = 15; // YYYYMM, 0 = open-ended.
+}
+
+message ListGLSetupsRequest {
+  // Required; must be within the caller's company scope.
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  string division = 2 [(buf.validate.field).string.max_len = 30];
+  string journal_type = 3 [(buf.validate.field).string = {
+    in: [
+      "",
+      "GAJI",
+      "THR",
+      "BONUS"
+    ]
+  }];
+  string gl_group = 4 [(buf.validate.field).string.max_len = 50];
+  string line_kind = 5 [(buf.validate.field).string = {
+    in: [
+      "",
+      "COMPONENT",
+      "EMPLOYEE_BALANCE",
+      "LOAN_PRINCIPAL",
+      "LOAN_INTEREST",
+      "PAYABLE"
+    ]
+  }];
+  // Only setups in force at this period (valid_from <= yymm <= valid_to).
+  // 0 = no filter.
+  int32 yymm = 6 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 999912
+  }];
+  int32 limit = 7 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }]; // 0 = 50.
+  string cursor = 8 [(buf.validate.field).string.max_len = 100];
+}
+
+message ListGLSetupsResponse {
+  common.v1.BaseResponse base = 1;
+  repeated GLSetup data = 2;
+  string next_cursor = 3; // Empty = last page.
+}
+
+// GLGroupMap maps a level (and optionally a department) to a GL group.
+message GLGroupMap {
+  int32 company_id = 1;
+  string division = 2;
+  string level = 3;
+  string gl_group = 4;
+  string dept_code = 5; // Empty = all departments.
+}
+
+message ListGLGroupMapsRequest {
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  string division = 2 [(buf.validate.field).string.max_len = 30];
+  int32 limit = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }]; // 0 = 50.
+  string cursor = 4 [(buf.validate.field).string.max_len = 100];
+}
+
+message ListGLGroupMapsResponse {
+  common.v1.BaseResponse base = 1;
+  repeated GLGroupMap data = 2;
+  string next_cursor = 3; // Empty = last page.
+}
+
+// FxRate is one pyr_fx_rate row. FX rates are global (no company).
+message FxRate {
+  string rate_date = 1; // YYYY-MM-DD.
+  string from_ccy = 2;
+  string to_ccy = 3;
+  string rate_type = 4; // TAX, BOOK, PAY.
+  string rate = 5; // Full precision decimal string.
+  string source = 6;
+}
+
+message ListFxRatesRequest {
+  string from_ccy = 1 [(buf.validate.field).string.pattern = "^(|[A-Z]{3})$"];
+  string to_ccy = 2 [(buf.validate.field).string.pattern = "^(|[A-Z]{3})$"];
+  string rate_type = 3 [(buf.validate.field).string = {
+    in: [
+      "",
+      "TAX",
+      "BOOK",
+      "PAY"
+    ]
+  }];
+  string date_from = 4 [(buf.validate.field).string.pattern = "^(|\\d{4}-\\d{2}-\\d{2})$"]; // Inclusive.
+  string date_to = 5 [(buf.validate.field).string.pattern = "^(|\\d{4}-\\d{2}-\\d{2})$"]; // Inclusive.
+  int32 limit = 6 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }]; // 0 = 50.
+  string cursor = 7 [(buf.validate.field).string.max_len = 100];
+}
+
+message ListFxRatesResponse {
+  common.v1.BaseResponse base = 1;
+  repeated FxRate data = 2; // Newest rate_date first.
+  string next_cursor = 3; // Empty = last page.
+}
+
+// GLExport is one pyr_gl_export row joined with its run and period.
+message GLExport {
+  int64 id = 1;
+  int64 run_id = 2;
+  int32 company_id = 3;
+  int32 yymm = 4;
+  string division = 5;
+  string journal_type = 6;
+  string status = 7; // PREVIEW, FINAL, VOID.
+  int32 row_count = 8;
+  string total_debit = 9;
+  string total_credit = 10;
+  string file_sha256 = 11;
+  string generated_by = 12;
+  string generated_at = 13; // RFC 3339.
+}
+
+message ListGLExportsRequest {
+  // 0 = all companies in scope.
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 32767
+  }];
+  string division = 2 [(buf.validate.field).string.max_len = 30];
+  int32 yymm = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 999912
+  }]; // 0 = no filter.
+  string status = 4 [(buf.validate.field).string = {
+    in: [
+      "",
+      "PREVIEW",
+      "FINAL",
+      "VOID"
+    ]
+  }];
+  int32 limit = 5 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }]; // 0 = 50.
+  string cursor = 6 [(buf.validate.field).string.max_len = 100];
+}
+
+message ListGLExportsResponse {
+  common.v1.BaseResponse base = 1;
+  repeated GLExport data = 2; // Newest generated_at first.
+  string next_cursor = 3; // Empty = last page.
+}
