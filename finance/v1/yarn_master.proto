@@ -3030,6 +3030,19 @@ service MBSpinService {
       body: "*"
     };
   }
+
+  // PreviewReplaceMBSpin previews replacing spin mbs_id with new_mbs_id (read-only).
+  rpc PreviewReplaceMBSpin(PreviewReplaceMBSpinRequest) returns (PreviewReplaceMBSpinResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/mb-spins/{mbs_id}/replace-preview"};
+  }
+
+  // ReplaceMBSpin repoints MB_SP_CODE params from mbs_id to new_mbs_id (no new spin row).
+  rpc ReplaceMBSpin(ReplaceMBSpinRequest) returns (ReplaceMBSpinResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/mb-spins/{mbs_id}/replace"
+      body: "*"
+    };
+  }
 }
 
 // =============================================================================
@@ -5070,4 +5083,98 @@ message UnsupersedeMBSpinResponse {
   int32 params_reverted = 3;
   // Param rows skipped.
   repeated MBUnsupersedeSkippedParam skipped = 4;
+}
+
+// PreviewReplaceMBSpinRequest requests a replace preview.
+message PreviewReplaceMBSpinRequest {
+  // Spin to be replaced (path parameter).
+  string mbs_id = 1 [(buf.validate.field).string.uuid = true];
+  // Replacement spin (query parameter).
+  string new_mbs_id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+// MBReplaceSpinInfo summarizes one side of a replace.
+message MBReplaceSpinInfo {
+  // Spin UUID.
+  string spin_id = 1;
+  // Spin code.
+  string spin_code = 2;
+  // Shade code.
+  string shade_code = 3;
+  // Head UUID.
+  string head_id = 4;
+  // Head code.
+  string head_code = 5;
+}
+
+// MBReplaceAffectedProduct is a product whose params would be repointed.
+message MBReplaceAffectedProduct {
+  // cost_product_master id.
+  int64 product_sys_id = 1;
+  // Product code.
+  string product_code = 2;
+  // Product name.
+  string product_name = 3;
+  // Param rows that would be repointed for this product.
+  int32 param_rows = 4;
+  // True when the product is locked and will be skipped.
+  bool locked = 5;
+}
+
+// MBReplacePreview is the replace preview payload.
+message MBReplacePreview {
+  // Spin being replaced.
+  MBReplaceSpinInfo old_spin = 1;
+  // Replacement spin.
+  MBReplaceSpinInfo new_spin = 2;
+  // Products affected.
+  repeated MBReplaceAffectedProduct affected_products = 3;
+  // Total param rows that would be repointed.
+  int32 total_param_rows = 4;
+  // True if the old head would be deactivated.
+  bool will_deactivate_head = 5;
+  // True if the old MB product would be deactivated.
+  bool will_deactivate_product = 6;
+  // Warnings.
+  repeated string warnings = 7;
+}
+
+// PreviewReplaceMBSpinResponse is the response for PreviewReplaceMBSpin.
+message PreviewReplaceMBSpinResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // Preview data.
+  MBReplacePreview data = 2;
+}
+
+// ReplaceMBSpinRequest executes a replace.
+message ReplaceMBSpinRequest {
+  // Spin to be replaced (path parameter).
+  string mbs_id = 1 [(buf.validate.field).string.uuid = true];
+  // Replacement spin.
+  string new_mbs_id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+// MBReplaceResult is the replace result payload.
+message MBReplaceResult {
+  // Batch id for audit/undo.
+  string batch_id = 1;
+  // Param rows repointed.
+  int32 repointed_rows = 2;
+  // Product sys ids affected.
+  repeated int64 affected_product_ids = 3;
+  // Heads deactivated.
+  repeated string deactivated_head_ids = 4;
+  // Product sys ids deactivated.
+  repeated int64 deactivated_product_ids = 5;
+  // Warnings (e.g. locked products skipped).
+  repeated string warnings = 6;
+}
+
+// ReplaceMBSpinResponse is the response for ReplaceMBSpin.
+message ReplaceMBSpinResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // Result data.
+  MBReplaceResult data = 2;
 }
