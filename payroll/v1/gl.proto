@@ -368,7 +368,8 @@ message CloseGLSetupResponse {
   GLSetup data = 2;
 }
 
-// PutGLGroupMapRequest upserts on the key (company_id, division, level).
+// PutGLGroupMapRequest upserts on the key (company_id, division, level,
+// dept_code; empty dept_code = the all-departments row).
 message PutGLGroupMapRequest {
   int32 company_id = 1 [(buf.validate.field).int32 = {
     gt: 0
@@ -394,8 +395,9 @@ message PutGLGroupMapResponse {
   GLGroupMap data = 2;
 }
 
-// DeleteGLGroupMapRequest physically deletes the row (effect shows up as
-// GL_UNMAPPED in the next preview/export).
+// DeleteGLGroupMapRequest physically deletes exactly one row, addressed by
+// (company_id, division, level, dept_code) (effect shows up as GL_UNMAPPED in
+// the next preview/export).
 message DeleteGLGroupMapRequest {
   int32 company_id = 1 [(buf.validate.field).int32 = {
     gt: 0
@@ -409,6 +411,9 @@ message DeleteGLGroupMapRequest {
     min_len: 1
     max_len: 50
   }];
+  // Empty = the all-departments row (dept_code IS NULL); same semantics as
+  // PutGLGroupMapRequest.dept_code. Does not touch rows of other departments.
+  string dept_code = 4 [(buf.validate.field).string.max_len = 10];
 }
 
 // DeleteGLGroupMapResponse returns the deleted row.
