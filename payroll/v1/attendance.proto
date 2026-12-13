@@ -1,0 +1,165 @@
+syntax = "proto3";
+
+package payroll.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+
+// =============================================================================
+// Attendance snapshot and compare read RPCs (D-103, T147): snapshot list, meta,
+// rows and the staging-vs-master-vs-snapshot compare (05 section 9). Read only:
+// sync, snapshot creation, daily per NIK, manual rekap-add/sch-rekap and
+// --force-unlocked wait for G1. rpcPermissions = payroll.report.data.view; no
+// salary nominal. Lists use a keyset cursor (empty next_cursor = last page),
+// limit 0 = 50, max 200. Snapshots are never modified.
+// =============================================================================
+
+// AttSnapshot is one pyr_att_snapshot row with counts.
+message AttSnapshot {
+  int64 id = 1;
+  int32 company_id = 2;
+  int32 yymm = 3;
+  string division = 4;
+  string source = 5; // LEGACY (source_batch_ids empty) or SYNC.
+  map<string, int32> row_counts = 6; // Rows per kind (REKAP, ADD, SCH); absent kind = 0.
+  bool locked = 7;
+  string checksum = 8;
+  string created_by = 9;
+  string created_at = 10; // RFC 3339.
+  repeated int64 run_ids = 11; // Runs that use it (pr_snapshot_id), newest first.
+}
+
+// AttSnapshotRow is one pyr_att_snapshot_row row.
+message AttSnapshotRow {
+  string kind = 1; // REKAP, ADD, SCH.
+  string nik = 2;
+  string nama = 3;
+  // pasr_data: frozen MPAR columns, every value rendered as a string.
+  map<string, string> data = 4;
+  optional int32 premi_fail = 5; // Absent = not derived.
+  optional int32 beras_fail = 6;
+}
+
+message ListAttSnapshotsRequest {
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  string division = 2 [(buf.validate.field).string.max_len = 30];
+  // 0 = no filter.
+  int32 yymm = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 999912
+  }];
+  int32 limit = 4 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }]; // 0 = 50.
+  string cursor = 5 [(buf.validate.field).string.max_len = 100];
+}
+
+message ListAttSnapshotsResponse {
+  common.v1.BaseResponse base = 1;
+  repeated AttSnapshot data = 2; // Newest id first.
+  string next_cursor = 3; // Empty = last page.
+}
+
+message GetAttSnapshotRequest {
+  int64 id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// GetAttSnapshotResponse: a snapshot outside the caller's scope is NOT_FOUND.
+message GetAttSnapshotResponse {
+  common.v1.BaseResponse base = 1;
+  AttSnapshot data = 2;
+}
+
+message ListAttSnapshotRowsRequest {
+  int64 id = 1 [(buf.validate.field).int64.gt = 0]; // Snapshot id.
+  string kind = 2 [(buf.validate.field).string = {
+    in: [
+      "",
+      "REKAP",
+      "ADD",
+      "SCH"
+    ]
+  }];
+  string nik = 3 [(buf.validate.field).string.max_len = 15];
+  int32 limit = 4 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }]; // 0 = 50.
+  string cursor = 5 [(buf.validate.field).string.max_len = 100];
+}
+
+message ListAttSnapshotRowsResponse {
+  common.v1.BaseResponse base = 1;
+  repeated AttSnapshotRow data = 2; // Ascending kind, NIK.
+  string next_cursor = 3; // Empty = last page.
+}
+
+// AttCompareCategory is the 05 section 9 category. NIK_CHANGED is deferred (the
+// staging table has no hris_sys_id yet).
+enum AttCompareCategory {
+  ATT_COMPARE_CATEGORY_UNSPECIFIED = 0;
+  // In staging, not in the active payroll master.
+  ATT_COMPARE_CATEGORY_NEW_IN_HRIS = 1;
+  // Active payroll employee (sts_payroll = 2) without a rekap row.
+  ATT_COMPARE_CATEGORY_MISSING_IN_HRIS = 2;
+  // Staging differs from the latest SYNC snapshot, per column.
+  ATT_COMPARE_CATEGORY_CHANGED = 3;
+  // NIK in staging under another division, or master under another division.
+  ATT_COMPARE_CATEGORY_DIVISION_MISMATCH = 4;
+  // Payroll-derived shift/otiw_decr differ from the view value.
+  ATT_COMPARE_CATEGORY_DERIVED_DIFF = 5;
+}
+
+message CompareAttendanceRequest {
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  int32 yymm = 2 [(buf.validate.field).int32 = {
+    gte: 190001
+    lte: 999912
+  }];
+  string division = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+  }];
+}
+
+// AttColumnDiff is one differing column (old = snapshot / view, new = staging /
+// payroll-derived).
+message AttColumnDiff {
+  string column = 1;
+  string old_value = 2;
+  string new_value = 3;
+}
+
+// AttCompareItem is one NIK in a category.
+message AttCompareItem {
+  string nik = 1;
+  string nama = 2;
+  // CHANGED and DERIVED_DIFF: the differing columns. Empty otherwise.
+  repeated AttColumnDiff diffs = 3;
+  // DIVISION_MISMATCH: the division the NIK is found under; empty otherwise.
+  string other_division = 4;
+}
+
+// AttCompareGroup is one category: the full count plus at most 2000 items.
+message AttCompareGroup {
+  AttCompareCategory category = 1;
+  int32 count = 2; // Full count, even when items is truncated.
+  bool truncated = 3; // True when count > items.
+  repeated AttCompareItem items = 4;
+}
+
+// CompareAttendanceResponse always has one group per category (count 0 when
+// clean), in enum order.
+message CompareAttendanceResponse {
+  common.v1.BaseResponse base = 1;
+  repeated AttCompareGroup groups = 2;
+  // Latest SYNC snapshot used for CHANGED; 0 = none (then CHANGED is empty).
+  int64 snapshot_id = 3;
+}

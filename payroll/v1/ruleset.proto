@@ -1,0 +1,80 @@
+syntax = "proto3";
+
+package payroll.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+
+// =============================================================================
+// Rule set read RPCs (D-103, T147): list rule sets and read one with its
+// constants and components. Read only: clone / edit constants / activate
+// (4-eyes) wait for G1. rpcPermissions = payroll.report.data.view. No nominal
+// salary data, only rule constants. Scope company/division through RLS.
+// =============================================================================
+
+// RuleSet is one pyr_rule_set row.
+message RuleSet {
+  int32 id = 1;
+  string name = 2;
+  int32 effective_from = 3; // YYMM period the rule set applies from.
+  bool legacy_compat = 4;
+  string status = 5; // DRAFT, ACTIVE, RETIRED.
+  string approved_by = 6; // Empty = not approved.
+  string approved_at = 7; // RFC 3339, empty = not approved.
+}
+
+// RuleConstant is one pyr_rule_constant row.
+message RuleConstant {
+  string key = 1;
+  // Decimal exactly as stored (numeric(20,6)), never a float.
+  string value = 2;
+  string division = 3; // Empty = all divisions.
+  // With a division filter: true when this row is the one the loader picks
+  // (the division override over the all-divisions row). Without a filter: true.
+  bool effective = 4;
+}
+
+// RuleComponent is one pyr_rule_component row joined with pyr_component_master.
+message RuleComponent {
+  string type = 1; // Tunjangan or Potongan.
+  int32 id = 2; // Component id within the type.
+  string name = 3; // pyr_component_master name.
+  string division = 4; // Empty = all divisions.
+  string formula = 5; // Formula code in the Go registry.
+  string params_json = 6; // JSON object as a string.
+  string remark_tpl = 7;
+  // Same meaning as RuleConstant.effective.
+  bool effective = 8;
+}
+
+message ListRuleSetsRequest {
+  // Required; must be within the caller's company scope.
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+}
+
+message ListRuleSetsResponse {
+  common.v1.BaseResponse base = 1;
+  repeated RuleSet data = 2; // Newest id first.
+}
+
+message GetRuleSetRequest {
+  int32 id = 1 [(buf.validate.field).int32.gt = 0];
+  int32 company_id = 2 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  // Empty = every division's rows. With a division: that division's rows AND
+  // the all-divisions rows, each marked effective or overridden.
+  string division = 3 [(buf.validate.field).string.max_len = 30];
+}
+
+// GetRuleSetResponse: a rule set that does not exist is NOT_FOUND.
+message GetRuleSetResponse {
+  common.v1.BaseResponse base = 1;
+  RuleSet data = 2;
+  repeated RuleConstant constants = 3;
+  repeated RuleComponent components = 4;
+}
