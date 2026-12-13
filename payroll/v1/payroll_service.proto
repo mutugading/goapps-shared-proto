@@ -4,6 +4,7 @@ package payroll.v1;
 
 import "google/api/annotations.proto";
 import "payroll/v1/component.proto";
+import "payroll/v1/distribution.proto";
 import "payroll/v1/employee_component.proto";
 import "payroll/v1/gl.proto";
 import "payroll/v1/master.proto";
@@ -267,6 +268,26 @@ service PayrollService {
   rpc UpsertFxRate(UpsertFxRateRequest) returns (UpsertFxRateResponse) {
     option (google.api.http) = {
       put: "/api/v1/payroll/gl/fx-rates"
+      body: "*"
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Distribution read + pre-check (D-99, T138): create/send/resend/cancel stay in the CLI
+  // ---------------------------------------------------------------------------
+  rpc ListDistributionBatches(ListDistributionBatchesRequest) returns (ListDistributionBatchesResponse) {
+    option (google.api.http) = {get: "/api/v1/payroll/distributions"};
+  }
+  rpc GetDistributionBatch(GetDistributionBatchRequest) returns (GetDistributionBatchResponse) {
+    option (google.api.http) = {get: "/api/v1/payroll/distributions/{id}"};
+  }
+  rpc ListDistributionItems(ListDistributionItemsRequest) returns (ListDistributionItemsResponse) {
+    option (google.api.http) = {get: "/api/v1/payroll/distributions/{id}/items"};
+  }
+  // PrecheckDistribution classifies a period like create does, read only.
+  rpc PrecheckDistribution(PrecheckDistributionRequest) returns (PrecheckDistributionResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/payroll/distributions:precheck"
       body: "*"
     };
   }

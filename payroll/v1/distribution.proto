@@ -1,0 +1,164 @@
+syntax = "proto3";
+
+package payroll.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+
+// =============================================================================
+// Payroll document distribution (slip mail) read RPCs (D-99, T138): batch list,
+// batch detail, item list and a read-only pre-check. Create/send/resend/cancel
+// stay in the CLI (cmd/mailer). rpcPermissions = payroll.report.data.view;
+// payroll.slip.mail.send is checked in the handler (company scope too). No
+// nominals. Never sent: smtp_response, message_id, attachment/content hashes.
+// Emails are always masked; last_error has email addresses masked. Lists use a
+// keyset cursor (empty next_cursor = last page), limit 0 = 50, max 200.
+// =============================================================================
+
+// DistributionBatch is one pyr_distribution_batch row.
+message DistributionBatch {
+  int64 id = 1;
+  int32 company_id = 2;
+  string division = 3;
+  string doc_type = 4; // SLIP_GAJI, THR, BONUS.
+  int32 yymm = 5; // 0 = none (THR/Bonus batches carry thr_event_id).
+  string status = 6; // DRAFT, RUNNING, DONE, CANCELLED, SUPERSEDED.
+  int32 total = 7;
+  int32 sent = 8;
+  int32 failed = 9;
+  int32 blocked = 10;
+  bool is_revision = 11;
+  int64 supersedes_batch_id = 12; // 0 = none.
+  int64 thr_event_id = 13; // 0 = none.
+  string scheduled_at = 14; // RFC 3339, empty = not scheduled.
+  string created_by = 15;
+  string created_at = 16; // RFC 3339.
+  string finished_at = 17; // RFC 3339, empty = not finished.
+}
+
+// DistributionItem is one pyr_distribution_item row. nik and nama are sent (same
+// as the CLI batch report); the address is masked.
+message DistributionItem {
+  int64 id = 1;
+  string nik = 2;
+  string nama = 3;
+  string email_masked = 4; // Empty = no email on file.
+  string status = 5; // PENDING, RENDERED, QUEUED, SENDING, SENT, FAILED, FAILED_FINAL, BOUNCED, BLOCKED_NO_EMAIL, BLOCKED_NO_PASSWORD, EXCLUDED.
+  int32 attempts = 6;
+  string sent_at = 7; // RFC 3339, empty = not sent.
+  string last_error = 8; // Email addresses inside are masked.
+  string resend_reason = 9;
+}
+
+message ListDistributionBatchesRequest {
+  // Required; must be within the caller's company scope.
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  string division = 2 [(buf.validate.field).string.max_len = 30];
+  string doc_type = 3 [(buf.validate.field).string.max_len = 15];
+  // 0 = no filter.
+  int32 yymm = 4 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 999912
+  }];
+  string status = 5 [(buf.validate.field).string = {
+    in: [
+      "",
+      "DRAFT",
+      "RUNNING",
+      "DONE",
+      "CANCELLED",
+      "SUPERSEDED"
+    ]
+  }];
+  int32 limit = 6 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }]; // 0 = 50.
+  string cursor = 7 [(buf.validate.field).string.max_len = 100];
+}
+
+message ListDistributionBatchesResponse {
+  common.v1.BaseResponse base = 1;
+  repeated DistributionBatch data = 2; // Newest id first.
+  string next_cursor = 3; // Empty = last page.
+}
+
+message GetDistributionBatchRequest {
+  int64 id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// GetDistributionBatchResponse: a batch outside the caller's scope is NOT_FOUND.
+message GetDistributionBatchResponse {
+  common.v1.BaseResponse base = 1;
+  DistributionBatch data = 2;
+  // Item count per item status (GROUP BY, read only); absent status = 0.
+  map<string, int32> status_counts = 3;
+}
+
+message ListDistributionItemsRequest {
+  int64 id = 1 [(buf.validate.field).int64.gt = 0]; // Batch id.
+  string status = 2 [(buf.validate.field).string = {
+    in: [
+      "",
+      "PENDING",
+      "RENDERED",
+      "QUEUED",
+      "SENDING",
+      "SENT",
+      "FAILED",
+      "FAILED_FINAL",
+      "BOUNCED",
+      "BLOCKED_NO_EMAIL",
+      "BLOCKED_NO_PASSWORD",
+      "EXCLUDED"
+    ]
+  }];
+  int32 limit = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }]; // 0 = 50.
+  string cursor = 4 [(buf.validate.field).string.max_len = 100];
+}
+
+message ListDistributionItemsResponse {
+  common.v1.BaseResponse base = 1;
+  repeated DistributionItem data = 2; // Ascending item id.
+  string next_cursor = 3; // Empty = last page.
+}
+
+// PrecheckDistributionRequest: SLIP_GAJI (period) only. Same period rules as the
+// CLI create; nothing is written except one audit row with counts.
+message PrecheckDistributionRequest {
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  string division = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+  }];
+  int32 yymm = 3 [(buf.validate.field).int32 = {
+    gte: 190001
+    lte: 999912
+  }];
+  bool allow_duplicate_email = 4;
+}
+
+// PrecheckDistributionResponse is what `create` would do on the same data.
+message PrecheckDistributionResponse {
+  common.v1.BaseResponse base = 1;
+  int32 total = 2;
+  int32 queued = 3;
+  int32 no_email = 4;
+  int32 no_birth_date = 5;
+  int32 duplicate_email = 6;
+  repeated string no_email_niks = 7;
+  repeated string no_birth_date_niks = 8;
+  repeated string duplicate_email_niks = 9;
+  // Active batch that already exists for this company/division/period (create
+  // would supersede or be refused); 0 = none. Not an error.
+  int64 existing_batch_id = 10;
+}
