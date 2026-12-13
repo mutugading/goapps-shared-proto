@@ -6,8 +6,10 @@ import "buf/validate/validate.proto";
 import "common/v1/common.proto";
 
 // =============================================================================
-// Payroll GL read RPCs (D-97, T124): journal preview as JSON, GL setup, group
-// map, FX rates and export history. Read only. Every RPC needs
+// Payroll GL RPCs. Read (D-97, T124): journal preview as JSON, GL setup, group
+// map, FX rates and export history. Write (D-98, T131): create/update/close a
+// GL setup row, put/delete a group map, upsert an FX rate; see the write block
+// at the end of this file. Every read RPC needs
 // payroll.report.data.view (rpcPermissions) and payroll.gl.export.execute (in
 // the handler); PreviewGLJournal and ListGLExports also need
 // payroll.salary.amount.view because they carry nominals. Money and rates are
@@ -256,4 +258,187 @@ message ListGLExportsResponse {
   common.v1.BaseResponse base = 1;
   repeated GLExport data = 2; // Newest generated_at first.
   string next_cursor = 3; // Empty = last page.
+}
+
+// =============================================================================
+// Payroll GL write RPCs (D-98, T131): direct writes (no 4-eyes), one audit row
+// per mutation with before/after. rpcPermissions = payroll.gl.setup.update;
+// company scope is checked in the handler; FX rates are global. Responses carry
+// the resulting row. FX rates are decimal strings, never floats.
+// =============================================================================
+
+// CreateGLSetupRequest inserts a pyr_gl_setup row. The key (company, division,
+// journal_type, gl_group, cost_group, component_sysid, line_kind, valid_from)
+// is immutable afterwards (D-98 butir 3); changing it = Close + Create.
+message CreateGLSetupRequest {
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  string division = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+  }];
+  string journal_type = 3 [(buf.validate.field).string = {
+    in: [
+      "GAJI",
+      "THR",
+      "BONUS"
+    ]
+  }];
+  string gl_group = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 50
+  }];
+  string cost_group = 5 [(buf.validate.field).string.max_len = 15]; // Empty = all.
+  int64 component_sysid = 6 [(buf.validate.field).int64.gte = 0]; // 0 = none.
+  string line_kind = 7 [(buf.validate.field).string = {
+    in: [
+      "COMPONENT",
+      "EMPLOYEE_BALANCE",
+      "LOAN_PRINCIPAL",
+      "LOAN_INTEREST",
+      "PAYABLE"
+    ]
+  }];
+  string account_main = 8 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 20
+  }];
+  string account_sub = 9 [(buf.validate.field).string.max_len = 20]; // Empty = none.
+  bool sub_from_employee = 10;
+  string drcr = 11 [(buf.validate.field).string = {
+    in: [
+      "D",
+      "C"
+    ]
+  }];
+  string description = 12 [(buf.validate.field).string.max_len = 200];
+  int32 valid_from = 13 [(buf.validate.field).int32 = {
+    gte: 200001
+    lte: 209912
+  }]; // YYYYMM.
+  int32 valid_to = 14 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 209912
+  }]; // YYYYMM, 0 = open-ended; must be >= valid_from.
+}
+
+message CreateGLSetupResponse {
+  common.v1.BaseResponse base = 1;
+  GLSetup data = 2;
+}
+
+// UpdateGLSetupRequest changes only the mutable fields (D-98 butir 3). Every
+// field is sent in full (PUT semantics); the key and validity are not here.
+message UpdateGLSetupRequest {
+  int64 id = 1 [(buf.validate.field).int64.gt = 0];
+  string account_main = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 20
+  }];
+  string account_sub = 3 [(buf.validate.field).string.max_len = 20]; // Empty = none.
+  bool sub_from_employee = 4;
+  string drcr = 5 [(buf.validate.field).string = {
+    in: [
+      "D",
+      "C"
+    ]
+  }];
+  string description = 6 [(buf.validate.field).string.max_len = 200];
+}
+
+message UpdateGLSetupResponse {
+  common.v1.BaseResponse base = 1;
+  GLSetup data = 2;
+}
+
+// CloseGLSetupRequest sets (or shortens) valid_to; it must be >= valid_from.
+// There is no physical delete.
+message CloseGLSetupRequest {
+  int64 id = 1 [(buf.validate.field).int64.gt = 0];
+  int32 valid_to = 2 [(buf.validate.field).int32 = {
+    gte: 200001
+    lte: 209912
+  }]; // YYYYMM.
+}
+
+message CloseGLSetupResponse {
+  common.v1.BaseResponse base = 1;
+  GLSetup data = 2;
+}
+
+// PutGLGroupMapRequest upserts on the key (company_id, division, level).
+message PutGLGroupMapRequest {
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  string division = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+  }];
+  string level = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 50
+  }];
+  string gl_group = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 50
+  }];
+  string dept_code = 5 [(buf.validate.field).string.max_len = 10]; // Empty = all departments.
+}
+
+message PutGLGroupMapResponse {
+  common.v1.BaseResponse base = 1;
+  GLGroupMap data = 2;
+}
+
+// DeleteGLGroupMapRequest physically deletes the row (effect shows up as
+// GL_UNMAPPED in the next preview/export).
+message DeleteGLGroupMapRequest {
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  string division = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+  }];
+  string level = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 50
+  }];
+}
+
+// DeleteGLGroupMapResponse returns the deleted row.
+message DeleteGLGroupMapResponse {
+  common.v1.BaseResponse base = 1;
+  GLGroupMap data = 2;
+}
+
+// UpsertFxRateRequest inserts or replaces one pyr_fx_rate row. rate is a
+// decimal string > 0 (checked by the backend), at most 12 integer and 12
+// fraction digits (numeric(24,12)), stored in full without rounding.
+message UpsertFxRateRequest {
+  string rate_date = 1 [(buf.validate.field).string.pattern = "^\\d{4}-\\d{2}-\\d{2}$"]; // YYYY-MM-DD.
+  string from_ccy = 2 [(buf.validate.field).string.pattern = "^[A-Z]{3}$"];
+  string to_ccy = 3 [(buf.validate.field).string.pattern = "^[A-Z]{3}$"];
+  string rate_type = 4 [(buf.validate.field).string = {
+    in: [
+      "TAX",
+      "BOOK",
+      "PAY"
+    ]
+  }];
+  string rate = 5 [(buf.validate.field).string.pattern = "^\\d{1,12}(\\.\\d{1,12})?$"];
+  string source = 6 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+  }];
+}
+
+message UpsertFxRateResponse {
+  common.v1.BaseResponse base = 1;
+  FxRate data = 2;
 }

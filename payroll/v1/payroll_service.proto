@@ -229,4 +229,45 @@ service PayrollService {
   rpc ListGLExports(ListGLExportsRequest) returns (ListGLExportsResponse) {
     option (google.api.http) = {get: "/api/v1/payroll/gl/exports"};
   }
+
+  // ---------------------------------------------------------------------------
+  // GL write (D-98, T131): direct writes, audited; handlers arrive in T132/T133
+  // ---------------------------------------------------------------------------
+  rpc CreateGLSetup(CreateGLSetupRequest) returns (CreateGLSetupResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/payroll/gl/setups"
+      body: "*"
+    };
+  }
+  rpc UpdateGLSetup(UpdateGLSetupRequest) returns (UpdateGLSetupResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/payroll/gl/setups/{id}"
+      body: "*"
+    };
+  }
+  // CloseGLSetup sets valid_to; no physical delete of setups.
+  rpc CloseGLSetup(CloseGLSetupRequest) returns (CloseGLSetupResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/payroll/gl/setups/{id}:close"
+      body: "*"
+    };
+  }
+  rpc PutGLGroupMap(PutGLGroupMapRequest) returns (PutGLGroupMapResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/payroll/gl/group-maps"
+      body: "*"
+    };
+  }
+  rpc DeleteGLGroupMap(DeleteGLGroupMapRequest) returns (DeleteGLGroupMapResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/payroll/gl/group-maps:delete"
+      body: "*"
+    };
+  }
+  rpc UpsertFxRate(UpsertFxRateRequest) returns (UpsertFxRateResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/payroll/gl/fx-rates"
+      body: "*"
+    };
+  }
 }
