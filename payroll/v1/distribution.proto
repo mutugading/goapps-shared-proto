@@ -13,6 +13,8 @@ import "common/v1/common.proto";
 // nominals. Never sent: smtp_response, message_id, attachment/content hashes.
 // Emails are always masked; last_error has email addresses masked. Lists use a
 // keyset cursor (empty next_cursor = last page), limit 0 = 50, max 200.
+// ExportDistributionReport (D-102, T144) returns the batch report as xlsx bytes,
+// read only (same permissions; no Message-ID column; emails masked).
 // =============================================================================
 
 // DistributionBatch is one pyr_distribution_batch row.
@@ -161,4 +163,21 @@ message PrecheckDistributionResponse {
   // Active batch that already exists for this company/division/period (create
   // would supersede or be refused); 0 = none. Not an error.
   int64 existing_batch_id = 10;
+}
+
+// ExportDistributionReportRequest: one batch by id.
+message ExportDistributionReportRequest {
+  int64 id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// ExportDistributionReportResponse carries the xlsx report. A batch outside the
+// caller's scope is NOT_FOUND.
+message ExportDistributionReportResponse {
+  common.v1.BaseResponse base = 1;
+  // xlsx content as bytes.
+  bytes file_content = 2;
+  // Suggested filename, e.g. distribusi_SOLO_2701_batch12.xlsx.
+  string file_name = 3;
+  // Item rows written (the figure recorded in the audit row).
+  int32 row_count = 4;
 }

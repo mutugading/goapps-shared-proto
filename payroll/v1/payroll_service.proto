@@ -291,4 +291,8 @@ service PayrollService {
       body: "*"
     };
   }
+  // ExportDistributionReport returns the batch report as xlsx bytes, read only (D-102).
+  rpc ExportDistributionReport(ExportDistributionReportRequest) returns (ExportDistributionReportResponse) {
+    option (google.api.http) = {get: "/api/v1/payroll/distributions/{id}/report"};
+  }
 }
