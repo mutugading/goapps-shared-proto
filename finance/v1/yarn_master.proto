@@ -2380,6 +2380,8 @@ message ListMBSpinsRequest {
   string fg_search = 9 [(buf.validate.field).string.max_len = 200];
   // Include superseded spins. Default false = superseded spins are hidden; true = list them too.
   bool include_superseded = 10;
+  // Filter by shade, loose match (case, spaces and dashes ignored: "Y145T" = "y-145 t"). Empty = no filter.
+  string shade_code = 11 [(buf.validate.field).string.max_len = 50];
 }
 
 // ListMBSpinsResponse is the response for listing MB Spin records.
