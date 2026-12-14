@@ -3,7 +3,9 @@ syntax = "proto3";
 package payroll.v1;
 
 import "google/api/annotations.proto";
+import "payroll/v1/addition.proto";
 import "payroll/v1/attendance.proto";
+import "payroll/v1/audit.proto";
 import "payroll/v1/component.proto";
 import "payroll/v1/distribution.proto";
 import "payroll/v1/employee_component.proto";
@@ -12,6 +14,7 @@ import "payroll/v1/master.proto";
 import "payroll/v1/report.proto";
 import "payroll/v1/ruleset.proto";
 import "payroll/v1/run.proto";
+import "payroll/v1/subsidy.proto";
 
 // =============================================================================
 // PayrollService aggregates all Payroll RPCs.
@@ -319,5 +322,21 @@ service PayrollService {
   // CompareAttendance: staging vs active master vs latest SYNC snapshot (05 section 9), read only.
   rpc CompareAttendance(CompareAttendanceRequest) returns (CompareAttendanceResponse) {
     option (google.api.http) = {get: "/api/v1/payroll/attendance/compare"};
+  }
+
+  // ---------------------------------------------------------------------------
+  // Audit log, PPh subsidy rule/override and addition read (D-104, T154): write paths wait for G1
+  // ---------------------------------------------------------------------------
+  rpc ListAuditLogs(ListAuditLogsRequest) returns (ListAuditLogsResponse) {
+    option (google.api.http) = {get: "/api/v1/payroll/audit-logs"};
+  }
+  rpc ListSubsidyRules(ListSubsidyRulesRequest) returns (ListSubsidyRulesResponse) {
+    option (google.api.http) = {get: "/api/v1/payroll/subsidy-rules"};
+  }
+  rpc ListSubsidyOverrides(ListSubsidyOverridesRequest) returns (ListSubsidyOverridesResponse) {
+    option (google.api.http) = {get: "/api/v1/payroll/subsidy-overrides"};
+  }
+  rpc ListAdditions(ListAdditionsRequest) returns (ListAdditionsResponse) {
+    option (google.api.http) = {get: "/api/v1/payroll/additions"};
   }
 }

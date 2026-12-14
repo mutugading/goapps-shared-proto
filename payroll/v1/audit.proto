@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package payroll.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+
+// =============================================================================
+// Audit log read RPC (D-104, T154): list pyr_audit_log rows. Read only;
+// reading the log never writes an audit row. rpcPermissions =
+// payroll.audit.log.view. Scope company/division through RLS. before/after are
+// JSON strings exactly as stored (already masked by the audit allowlist when
+// written). Keyset cursor (empty next_cursor = last page), limit 0 = 50, max 200.
+// =============================================================================
+
+// AuditLog is one pyr_audit_log row.
+message AuditLog {
+  int64 id = 1;
+  string at = 2; // RFC 3339.
+  string actor = 3;
+  string action = 4;
+  string entity = 5; // Empty = none.
+  string entity_key = 6; // Empty = none.
+  string division = 7; // Empty = all divisions.
+  string before_json = 8; // JSON as stored, empty = null.
+  string after_json = 9; // JSON as stored, empty = null.
+  string ip = 10; // Empty = unknown.
+}
+
+message ListAuditLogsRequest {
+  // Required; must be within the caller's company scope.
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  string division = 2 [(buf.validate.field).string.max_len = 30];
+  string entity = 3 [(buf.validate.field).string.max_len = 40];
+  string entity_key = 4 [(buf.validate.field).string.max_len = 200];
+  string action = 5 [(buf.validate.field).string.max_len = 40];
+  string actor = 6 [(buf.validate.field).string.max_len = 64];
+  // RFC 3339, inclusive. Empty from = 7 days back from `to`; empty to = now.
+  // A range over 93 days or reversed is VALIDATION (handler).
+  string from = 7 [(buf.validate.field).string.pattern = "^(|\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2}))$"];
+  string to = 8 [(buf.validate.field).string.pattern = "^(|\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2}))$"];
+  int32 limit = 9 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }]; // 0 = 50.
+  string cursor = 10 [(buf.validate.field).string.max_len = 100];
+}
+
+message ListAuditLogsResponse {
+  common.v1.BaseResponse base = 1;
+  repeated AuditLog data = 2; // Newest id first.
+  string next_cursor = 3; // Empty = last page.
+}

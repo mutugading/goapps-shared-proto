@@ -1,0 +1,119 @@
+syntax = "proto3";
+
+package payroll.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+
+// =============================================================================
+// PPh subsidy rule and override read RPCs (D-104, T154). Read only: draft /
+// submit / approve (4-eyes) wait for G1. rpcPermissions =
+// payroll.report.data.view. Nominal fields (limit_amount, subsidy_value,
+// override amount) are decimal strings, or "***" when the caller lacks
+// payroll.salary.amount.view (empty = not set). Expressions are sent as text,
+// never evaluated. Scope company/division through RLS.
+// =============================================================================
+
+// SubsidyRule is one pyr_subsidy_rule row.
+message SubsidyRule {
+  int64 id = 1;
+  int32 company_id = 2;
+  string name = 3;
+  int32 valid_from = 4; // YYMM.
+  int32 valid_to = 5; // YYMM, 0 = open ended.
+  int32 priority = 6; // Lower matches first.
+  repeated string divisions = 7; // Empty = all.
+  repeated string depts = 8;
+  repeated string levels = 9;
+  repeated string employment_status = 10;
+  string condition_expr = 11; // Text, empty = none.
+  string basis_kind = 12; // COMPONENTS_PERIOD, COMPONENTS_CURRENT, GROSS_TAX.
+  int32 basis_period_yymm = 13; // 0 = none.
+  string basis_fallback = 14; // CURRENT, NONE, LATEST_BEFORE.
+  string basis_tag = 15;
+  string limit_amount = 16; // Nominal.
+  string subsidy_kind = 17; // FULL_PPH, PERCENT_PPH, FIXED, CAP, EXPR.
+  string subsidy_value = 18; // Nominal (decimal as stored).
+  string subsidy_expr = 19; // Text, empty = none.
+  int64 target_component_sysid = 20;
+  string target_component_name = 21; // From pyr_component, empty = not found.
+  string status = 22; // DRAFT, PENDING_APPROVAL, ACTIVE, RETIRED.
+  string change_reason = 23;
+  string created_by = 24;
+  string approved_by = 25; // Empty = not approved.
+  string approved_at = 26; // RFC 3339, empty = not approved.
+  string applies_to = 27; // SALARY, THR, BONUS.
+}
+
+message ListSubsidyRulesRequest {
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  string status = 2 [(buf.validate.field).string = {
+    in: [
+      "",
+      "DRAFT",
+      "PENDING_APPROVAL",
+      "ACTIVE",
+      "RETIRED"
+    ]
+  }];
+  string applies_to = 3 [(buf.validate.field).string = {
+    in: [
+      "",
+      "SALARY",
+      "THR",
+      "BONUS"
+    ]
+  }];
+  // 0 = no filter; otherwise only rules valid in this period.
+  int32 yymm = 4 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 999912
+  }];
+}
+
+message ListSubsidyRulesResponse {
+  common.v1.BaseResponse base = 1;
+  repeated SubsidyRule data = 2; // Ascending priority, then valid_from.
+}
+
+// SubsidyOverride is one pyr_subsidy_override row.
+message SubsidyOverride {
+  int32 yymm = 1;
+  int32 company_id = 2;
+  string division = 3;
+  string nik = 4;
+  int64 rule_id = 5; // 0 = none.
+  string rule_name = 6; // Empty = none.
+  string action = 7; // INCLUDE, EXCLUDE, AMOUNT.
+  string amount = 8; // Nominal; empty when action is not AMOUNT.
+  string reason = 9;
+  string created_by = 10;
+  string approved_by = 11; // Empty = not approved.
+}
+
+message ListSubsidyOverridesRequest {
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  int32 yymm = 2 [(buf.validate.field).int32 = {
+    gte: 190001
+    lte: 999912
+  }];
+  string division = 3 [(buf.validate.field).string.max_len = 30]; // Empty = every division in scope.
+  string nik = 4 [(buf.validate.field).string.max_len = 15];
+  int32 limit = 5 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }]; // 0 = 50.
+  string cursor = 6 [(buf.validate.field).string.max_len = 100];
+}
+
+message ListSubsidyOverridesResponse {
+  common.v1.BaseResponse base = 1;
+  repeated SubsidyOverride data = 2; // Ascending division, NIK.
+  string next_cursor = 3; // Empty = last page.
+}

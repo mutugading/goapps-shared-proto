@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+package payroll.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+
+// =============================================================================
+// Addition (pyr_addition) read RPC (D-104, T154; 07 section 2 GET /additions).
+// Read only: manual entry / upload wait for G1 (D-62). rpcPermissions =
+// payroll.report.data.view. Nominal fields (amount, totals) are decimal
+// strings, or "***" when the caller lacks payroll.salary.amount.view. Keyset
+// cursor (empty next_cursor = last page), limit 0 = 50, max 200. Scope
+// company/division through RLS.
+// =============================================================================
+
+// Addition is one pyr_addition row.
+message Addition {
+  int32 yymm = 1;
+  string nik = 2;
+  string nama = 3;
+  string division = 4;
+  string type = 5; // "T" (tunjangan) or "P" (potongan).
+  int32 component_id = 6;
+  string component_name = 7; // pa_compnt_name.
+  string amount = 8; // Nominal.
+  string remarks = 9;
+  string source = 10; // MANUAL, UPLOAD, LOAN, MIGRASI.
+  bool generated = 11;
+  string created_by = 12;
+  string created_at = 13; // RFC 3339.
+}
+
+// AdditionTotal is the sum of one component over the whole filtered result
+// (not only the page).
+message AdditionTotal {
+  string type = 1;
+  int32 component_id = 2;
+  string component_name = 3;
+  int32 count = 4;
+  string total = 5; // Nominal, decimal.
+}
+
+message ListAdditionsRequest {
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  int32 yymm = 2 [(buf.validate.field).int32 = {
+    gte: 190001
+    lte: 999912
+  }];
+  string division = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+  }];
+  string nik = 4 [(buf.validate.field).string.max_len = 15];
+  string type = 5 [(buf.validate.field).string = {
+    in: [
+      "",
+      "T",
+      "P"
+    ]
+  }];
+  // 0 = no filter.
+  int32 component_id = 6 [(buf.validate.field).int32.gte = 0];
+  string source = 7 [(buf.validate.field).string = {
+    in: [
+      "",
+      "MANUAL",
+      "UPLOAD",
+      "LOAN",
+      "MIGRASI"
+    ]
+  }];
+  int32 limit = 8 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }]; // 0 = 50.
+  string cursor = 9 [(buf.validate.field).string.max_len = 100];
+}
+
+message ListAdditionsResponse {
+  common.v1.BaseResponse base = 1;
+  repeated Addition data = 2; // Ascending NIK, type, component id.
+  string next_cursor = 3; // Empty = last page.
+  repeated AdditionTotal totals = 4; // Per component, whole result.
+}
