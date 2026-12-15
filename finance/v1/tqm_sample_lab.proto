@@ -1,0 +1,282 @@
+syntax = "proto3";
+
+package finance.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+import "finance/v1/tqm_sample_master.proto";
+import "finance/v1/tqm_sample_request.proto";
+import "google/api/annotations.proto";
+
+// =============================================================================
+// TqmSampleLabService — lab trial of a COLOR request (PRD F3; legacy TQMCDM05-07).
+// The officer sends an APPROVED (or RESULT, for a retry) COLOR request to a
+// supplier; the system issues trial_no (TQM_SUPP counter). The lab (internal
+// supplier: TQM_SAMPLE_LAB or officer; external: officer only) accepts the
+// trial, records variants with their result, and completes it; the system
+// issues receipt_no (TQM_RECV counter). Numbers are TQM/NNN/<roman month>/YYYY,
+// output only (K5, TQ-03). One open (SENT/ACCEPTED) trial per request.
+// Shade stays text (TQ-05). Weights are decimal strings (never float).
+// =============================================================================
+
+// =============================================================================
+// ENUMS
+// =============================================================================
+
+// TqmSampleLabTrialStatus is the status of one lab trial.
+enum TqmSampleLabTrialStatus {
+  // Unspecified — "no filter" in list requests.
+  TQM_SAMPLE_LAB_TRIAL_STATUS_UNSPECIFIED = 0;
+  // Sent to the supplier; waiting for the lab to accept it.
+  TQM_SAMPLE_LAB_TRIAL_STATUS_SENT = 1;
+  // Accepted by the lab; results being recorded.
+  TQM_SAMPLE_LAB_TRIAL_STATUS_ACCEPTED = 2;
+  // Completed; receipt_no issued (terminal).
+  TQM_SAMPLE_LAB_TRIAL_STATUS_DONE = 3;
+  // Cancelled together with its request (terminal).
+  TQM_SAMPLE_LAB_TRIAL_STATUS_CANCELLED = 4;
+}
+
+// TqmSampleLabResult is the lab verdict on one variant.
+enum TqmSampleLabResult {
+  // Not decided yet. A trial cannot be completed while any variant has it.
+  TQM_SAMPLE_LAB_RESULT_UNSPECIFIED = 0;
+  // Variant matches; can be shipped or turned into a SAMPLE request.
+  TQM_SAMPLE_LAB_RESULT_OK = 1;
+  // Variant does not match.
+  TQM_SAMPLE_LAB_RESULT_NOT_OK = 2;
+}
+
+// =============================================================================
+// ENTITIES
+// =============================================================================
+
+// TqmSampleLabVariant is one development variant of a trial (legacy CDM
+// result line). Also used as input on SaveTqmSampleLabResults.
+message TqmSampleLabVariant {
+  // Variant id. Output; on save, > 0 keeps an existing variant, 0 adds a new
+  // one, and existing variants left out are removed. Ids stay stable so a
+  // SAMPLE request or shipment item can reference a variant.
+  int64 variant_id = 1 [(buf.validate.field).int64.gte = 0];
+  // Development number, unique within the trial.
+  string dev_no = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+  }];
+  // Development name.
+  string dev_name = 3 [(buf.validate.field).string.max_len = 200];
+  // Resulting shade code, typed text (TQ-05: never written to cost_erp_shade).
+  string shade_code = 4 [(buf.validate.field).string.max_len = 60];
+  // Resulting shade name, typed text.
+  string shade_name = 5 [(buf.validate.field).string.max_len = 300];
+  // Dosing range, free text.
+  string dosing_range = 6 [(buf.validate.field).string.max_len = 100];
+  // Masterbatch LDR, free text.
+  string mb_ldr = 7 [(buf.validate.field).string.max_len = 100];
+  // Trial (TR) number, free text.
+  string tr_no = 8 [(buf.validate.field).string.max_len = 60];
+  // Lab verdict. UNSPECIFIED = not decided yet.
+  TqmSampleLabResult result = 9 [(buf.validate.field).enum.defined_only = true];
+  // Variant notes.
+  string notes = 10 [(buf.validate.field).string.max_len = 2000];
+}
+
+// TqmSampleLabTrial is one send of a COLOR request to a supplier.
+message TqmSampleLabTrial {
+  // Numeric primary key.
+  int64 trial_id = 1;
+  // COLOR request this trial belongs to.
+  int64 request_id = 2;
+  // Number of that request (MGT-PD-NNN/YYYY).
+  string request_no = 3;
+  // Letter-to-supplier number (TQM_SUPP), issued on send. Output only.
+  string trial_no = 4;
+  // Receipt number (TQM_RECV), issued on complete. Empty until DONE. Output only.
+  string receipt_no = 5;
+  // Trial status.
+  TqmSampleLabTrialStatus status = 6;
+  // Supplier the trial was sent to (supplier_id, code, name, is_internal).
+  TqmSampleSupplier supplier = 7;
+  // Reference name.
+  string ref_name = 8;
+  // Reference code.
+  string ref_code = 9;
+  // Matching product.
+  string matching_product = 10;
+  // POY sent, in kg, decimal string.
+  string poy_kg = 11;
+  // Number of bobbins sent.
+  int32 qty_bobbin = 12;
+  // Send timestamp (ISO 8601).
+  string sent_at = 13;
+  // Sending user id.
+  string sent_by = 14;
+  // Accept timestamp (ISO 8601). Empty until accepted.
+  string accepted_at = 15;
+  // Accepting user id.
+  string accepted_by = 16;
+  // Complete timestamp (ISO 8601). Empty until DONE.
+  string completed_at = 17;
+  // Completing user id.
+  string completed_by = 18;
+  // Completion note.
+  string note = 19;
+  // Variants recorded by the lab.
+  repeated TqmSampleLabVariant variants = 20;
+}
+
+// =============================================================================
+// ACTIONS
+// =============================================================================
+
+// SendTqmSampleToLabRequest sends a COLOR request to a supplier and opens a trial.
+message SendTqmSampleToLabRequest {
+  // COLOR request in APPROVED or RESULT (retry).
+  int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Active supplier from the TQM sample supplier master.
+  int64 supplier_id = 2 [(buf.validate.field).int64.gt = 0];
+  // Reference name.
+  string ref_name = 3 [(buf.validate.field).string.max_len = 200];
+  // Reference code.
+  string ref_code = 4 [(buf.validate.field).string.max_len = 60];
+  // Matching product.
+  string matching_product = 5 [(buf.validate.field).string.max_len = 200];
+  // POY sent, in kg, decimal string. Empty = none.
+  string poy_kg = 6 [(buf.validate.field).string = {
+    max_len: 30
+    pattern: "^$|^[0-9]{1,12}(\\.[0-9]{1,6})?$"
+  }];
+  // Number of bobbins sent.
+  int32 qty_bobbin = 7 [(buf.validate.field).int32.gte = 0];
+  // Request status the caller saw. When set and the request is no longer in
+  // it, the send fails with FailedPrecondition. UNSPECIFIED = no check.
+  TqmSampleRequestStatus expected_status = 8 [(buf.validate.field).enum.defined_only = true];
+}
+
+// SendTqmSampleToLabResponse returns the new SENT trial.
+message SendTqmSampleToLabResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleLabTrial data = 2;
+}
+
+// AcceptTqmSampleLabTrialRequest accepts a SENT trial (lab).
+message AcceptTqmSampleLabTrialRequest {
+  int64 trial_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// AcceptTqmSampleLabTrialResponse returns the ACCEPTED trial.
+message AcceptTqmSampleLabTrialResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleLabTrial data = 2;
+}
+
+// SaveTqmSampleLabResultsRequest replaces the variants of an ACCEPTED trial.
+message SaveTqmSampleLabResultsRequest {
+  int64 trial_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Full variant list (see TqmSampleLabVariant.variant_id for keep/add/remove).
+  repeated TqmSampleLabVariant variants = 2 [(buf.validate.field).repeated.max_items = 100];
+}
+
+// SaveTqmSampleLabResultsResponse returns the trial with its saved variants.
+message SaveTqmSampleLabResultsResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleLabTrial data = 2;
+}
+
+// CompleteTqmSampleLabTrialRequest completes an ACCEPTED trial; every variant
+// needs a result. Issues receipt_no and moves the request to RESULT.
+message CompleteTqmSampleLabTrialRequest {
+  int64 trial_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Optional completion note.
+  string note = 2 [(buf.validate.field).string.max_len = 2000];
+}
+
+// CompleteTqmSampleLabTrialResponse returns the DONE trial.
+message CompleteTqmSampleLabTrialResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleLabTrial data = 2;
+}
+
+// =============================================================================
+// QUERIES
+// =============================================================================
+
+// ListTqmSampleLabTrialsRequest lists trials (lab task list). A LAB-only user
+// sees internal-supplier trials only.
+message ListTqmSampleLabTrialsRequest {
+  int32 page = 1 [(buf.validate.field).int32.gte = 1];
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // Filter by status. UNSPECIFIED = all.
+  TqmSampleLabTrialStatus status = 3 [(buf.validate.field).enum.defined_only = true];
+  // Filter by supplier. 0 = all.
+  int64 supplier_id = 4 [(buf.validate.field).int64.gte = 0];
+  // Search across trial_no, receipt_no, request_no, ref_name, and ref_code.
+  string search = 5 [(buf.validate.field).string.max_len = 100];
+}
+
+// ListTqmSampleLabTrialsResponse is the response for listing trials.
+message ListTqmSampleLabTrialsResponse {
+  common.v1.BaseResponse base = 1;
+  repeated TqmSampleLabTrial data = 2;
+  common.v1.PaginationResponse pagination = 3;
+}
+
+// ListTqmSampleLabTrialsByRequestRequest lists every trial of one request.
+message ListTqmSampleLabTrialsByRequestRequest {
+  int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// ListTqmSampleLabTrialsByRequestResponse returns the trials, oldest first.
+message ListTqmSampleLabTrialsByRequestResponse {
+  common.v1.BaseResponse base = 1;
+  repeated TqmSampleLabTrial data = 2;
+}
+
+// =============================================================================
+// SERVICE
+// =============================================================================
+
+// TqmSampleLabService manages lab trials of COLOR requests.
+// Permissions: finance.tqmsample.labtrial.{view,create,confirm,update,submit}
+// (create = send, confirm = accept, update = save results, submit = complete).
+service TqmSampleLabService {
+  // SendTqmSampleToLab sends a COLOR request to a supplier and opens a trial.
+  rpc SendTqmSampleToLab(SendTqmSampleToLabRequest) returns (SendTqmSampleToLabResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/lab-trials"
+      body: "*"
+    };
+  }
+  // AcceptTqmSampleLabTrial accepts a SENT trial.
+  rpc AcceptTqmSampleLabTrial(AcceptTqmSampleLabTrialRequest) returns (AcceptTqmSampleLabTrialResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/lab-trials/{trial_id}/accept"
+      body: "*"
+    };
+  }
+  // SaveTqmSampleLabResults replaces the variants of an ACCEPTED trial.
+  rpc SaveTqmSampleLabResults(SaveTqmSampleLabResultsRequest) returns (SaveTqmSampleLabResultsResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/finance/tqm-sample/lab-trials/{trial_id}/results"
+      body: "*"
+    };
+  }
+  // CompleteTqmSampleLabTrial completes an ACCEPTED trial.
+  rpc CompleteTqmSampleLabTrial(CompleteTqmSampleLabTrialRequest) returns (CompleteTqmSampleLabTrialResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/lab-trials/{trial_id}/complete"
+      body: "*"
+    };
+  }
+  // ListTqmSampleLabTrials lists trials with filters and pagination.
+  rpc ListTqmSampleLabTrials(ListTqmSampleLabTrialsRequest) returns (ListTqmSampleLabTrialsResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/lab-trials"};
+  }
+  // ListTqmSampleLabTrialsByRequest lists every trial of one request.
+  rpc ListTqmSampleLabTrialsByRequest(ListTqmSampleLabTrialsByRequestRequest) returns (ListTqmSampleLabTrialsByRequestResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/lab-trials/by-request/{request_id}"};
+  }
+}

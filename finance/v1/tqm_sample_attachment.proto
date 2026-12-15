@@ -1,0 +1,122 @@
+syntax = "proto3";
+
+package finance.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+import "google/api/annotations.proto";
+
+// =============================================================================
+// TqmSampleAttachmentService — files on a TQM sample request (PRD F2.2, lab
+// photos). Shape mirrors CostAttachmentService. Each file hangs off a request,
+// optionally tied to one lab variant of that request. image/* or
+// application/pdf only, max 10 MB. Storage: MinIO under
+// tqm-sample/{request_id}/{uuid}-{name}; the proto carries raw bytes on
+// upload and download is via presigned URL.
+// =============================================================================
+
+// TqmSampleAttachment is one file on a request.
+message TqmSampleAttachment {
+  // Numeric primary key.
+  int64 attachment_id = 1;
+  // Request the file belongs to.
+  int64 request_id = 2;
+  // Lab variant of that request the file shows. 0 = request-level.
+  int64 variant_id = 3;
+  // Original file name (sanitized).
+  string filename = 4;
+  // MIME type.
+  string mime_type = 5;
+  // Size in bytes.
+  int64 size_bytes = 6;
+  // Object storage key.
+  string storage_key = 7;
+  // Uploading user id.
+  string uploaded_by = 8;
+  // Upload timestamp (ISO 8601).
+  string uploaded_at = 9;
+}
+
+// UploadTqmSampleAttachmentRequest uploads one file.
+message UploadTqmSampleAttachmentRequest {
+  int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Lab variant of the request. 0 = request-level.
+  int64 variant_id = 2 [(buf.validate.field).int64.gte = 0];
+  string filename = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+  // image/* or application/pdf (checked by the service).
+  string mime_type = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  // Max 10 MB.
+  bytes file_content = 5 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 10485760
+  }];
+}
+
+// UploadTqmSampleAttachmentResponse returns the stored attachment.
+message UploadTqmSampleAttachmentResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleAttachment data = 2;
+}
+
+// ListTqmSampleAttachmentsRequest lists the files of a request.
+message ListTqmSampleAttachmentsRequest {
+  int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// ListTqmSampleAttachmentsResponse returns the files, oldest first.
+message ListTqmSampleAttachmentsResponse {
+  common.v1.BaseResponse base = 1;
+  repeated TqmSampleAttachment data = 2;
+}
+
+// GetTqmSampleAttachmentDownloadURLRequest asks for a presigned download URL.
+message GetTqmSampleAttachmentDownloadURLRequest {
+  int64 attachment_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// GetTqmSampleAttachmentDownloadURLResponse returns the presigned URL.
+message GetTqmSampleAttachmentDownloadURLResponse {
+  common.v1.BaseResponse base = 1;
+  string url = 2;
+  int32 valid_seconds = 3;
+}
+
+// DeleteTqmSampleAttachmentRequest deletes a file (uploader or officer).
+message DeleteTqmSampleAttachmentRequest {
+  int64 attachment_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// DeleteTqmSampleAttachmentResponse is the response for deleting a file.
+message DeleteTqmSampleAttachmentResponse {
+  common.v1.BaseResponse base = 1;
+}
+
+// TqmSampleAttachmentService manages files on TQM sample requests.
+// Permissions: finance.tqmsample.attachment.{view,create,delete}.
+service TqmSampleAttachmentService {
+  // UploadTqmSampleAttachment uploads one file.
+  rpc UploadTqmSampleAttachment(UploadTqmSampleAttachmentRequest) returns (UploadTqmSampleAttachmentResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/attachments"
+      body: "*"
+    };
+  }
+  // ListTqmSampleAttachments lists the files of a request.
+  rpc ListTqmSampleAttachments(ListTqmSampleAttachmentsRequest) returns (ListTqmSampleAttachmentsResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/attachments/by-request/{request_id}"};
+  }
+  // GetTqmSampleAttachmentDownloadURL returns a presigned download URL.
+  rpc GetTqmSampleAttachmentDownloadURL(GetTqmSampleAttachmentDownloadURLRequest) returns (GetTqmSampleAttachmentDownloadURLResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/attachments/{attachment_id}/download-url"};
+  }
+  // DeleteTqmSampleAttachment deletes a file.
+  rpc DeleteTqmSampleAttachment(DeleteTqmSampleAttachmentRequest) returns (DeleteTqmSampleAttachmentResponse) {
+    option (google.api.http) = {delete: "/api/v1/finance/tqm-sample/attachments/{attachment_id}"};
+  }
+}
