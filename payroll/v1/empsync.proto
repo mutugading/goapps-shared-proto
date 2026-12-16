@@ -1,0 +1,85 @@
+syntax = "proto3";
+
+package payroll.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+
+// =============================================================================
+// Employee sync history read RPCs (D-112 (1), T188): runs of `sync hris-emp` (dry-run and -apply) stored by T187 in
+// pyr_emp_sync_run / pyr_emp_sync_item. Read only. rpcPermissions = payroll.employee.sync.view. Scope company/division
+// through RLS: a run or item without a division is visible only to a caller with scope on every division of the company.
+// Values are masked when written: PII fields (ktp, npwp, bank account/name, email, birth date) are "***" or empty, so no raw
+// value of those exists here. NIK and employee name/other non-PII fields are stored as-is (D-17): grant the permission only to
+// roles that may see them.
+// Keyset cursors (empty next_cursor = last page), limit 0 = 50, max 200.
+// =============================================================================
+
+// EmployeeSyncRun is one pyr_emp_sync_run row.
+message EmployeeSyncRun {
+  int64 id = 1;
+  int32 company_id = 2;
+  string division = 3; // Empty = all divisions of the company.
+  string hris_company = 4;
+  string run_at = 5; // RFC 3339.
+  bool apply = 6; // -apply requested.
+  bool applied = 7; // Changes were really written.
+  int32 hris_rows = 8;
+  int32 payroll_rows = 9;
+  bool over_limit = 10; // Over the change limit: nothing applied.
+  map<string, int32> counts = 11; // Per category (UPDATE, CREATE, report categories).
+  string actor = 12;
+}
+
+// EmployeeSyncItem is one pyr_emp_sync_item row (already masked).
+message EmployeeSyncItem {
+  int64 id = 1;
+  string division = 2; // Empty = none.
+  string category = 3;
+  string nik = 4;
+  string field = 5;
+  string old_value = 6;
+  string new_value = 7;
+  string note = 8;
+}
+
+message ListEmployeeSyncRunsRequest {
+  // Required; must be within the caller's company scope.
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  int32 limit = 2 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }]; // 0 = 50.
+  string cursor = 3 [(buf.validate.field).string.max_len = 100];
+}
+
+message ListEmployeeSyncRunsResponse {
+  common.v1.BaseResponse base = 1;
+  repeated EmployeeSyncRun data = 2; // Newest first.
+  string next_cursor = 3; // Empty = last page.
+}
+
+message GetEmployeeSyncRunRequest {
+  int64 id = 1 [(buf.validate.field).int64.gt = 0];
+  // Required; must be within the caller's company scope.
+  int32 company_id = 2 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  string category = 3 [(buf.validate.field).string.max_len = 40]; // Empty = all categories.
+  int32 limit = 4 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 200
+  }]; // 0 = 50.
+  string cursor = 5 [(buf.validate.field).string.max_len = 100];
+}
+
+message GetEmployeeSyncRunResponse {
+  common.v1.BaseResponse base = 1;
+  EmployeeSyncRun run = 2;
+  repeated EmployeeSyncItem items = 3; // Oldest item id first.
+  string next_cursor = 4; // Empty = last page.
+}

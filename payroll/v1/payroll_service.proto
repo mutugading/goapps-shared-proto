@@ -9,6 +9,7 @@ import "payroll/v1/audit.proto";
 import "payroll/v1/component.proto";
 import "payroll/v1/distribution.proto";
 import "payroll/v1/employee_component.proto";
+import "payroll/v1/empsync.proto";
 import "payroll/v1/gl.proto";
 import "payroll/v1/master.proto";
 import "payroll/v1/report.proto";
@@ -338,5 +339,15 @@ service PayrollService {
   }
   rpc ListAdditions(ListAdditionsRequest) returns (ListAdditionsResponse) {
     option (google.api.http) = {get: "/api/v1/payroll/additions"};
+  }
+
+  // ---------------------------------------------------------------------------
+  // Employee sync history read (D-112 (1), T188): runs of `sync hris-emp`, permission payroll.employee.sync.view
+  // ---------------------------------------------------------------------------
+  rpc ListEmployeeSyncRuns(ListEmployeeSyncRunsRequest) returns (ListEmployeeSyncRunsResponse) {
+    option (google.api.http) = {get: "/api/v1/payroll/employee-sync-runs"};
+  }
+  rpc GetEmployeeSyncRun(GetEmployeeSyncRunRequest) returns (GetEmployeeSyncRunResponse) {
+    option (google.api.http) = {get: "/api/v1/payroll/employee-sync-runs/{id}"};
   }
 }
