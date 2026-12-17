@@ -847,9 +847,11 @@ message ExportRMGroupsRequest {
   }];
   // Optional code/name search string. Empty = no search filter.
   string search = 3 [(buf.validate.field).string.max_len = 100];
+  // Costing period YYYYMM; empty = latest calculated period.
+  string period = 4 [(buf.validate.field).string = {pattern: "^$|^[0-9]{6}$"}];
 }
 
-// ExportRMGroupsResponse returns a multi-sheet Excel (Groups + Items).
+// ExportRMGroupsResponse returns a single-sheet Finance-format Excel.
 message ExportRMGroupsResponse {
   // Standard response envelope.
   common.v1.BaseResponse base = 1;
@@ -994,7 +996,7 @@ service RMGroupService {
     option (google.api.http) = {get: "/api/v1/finance/rm-groups/{group_head_id}/item-rates"};
   }
 
-  // ExportRMGroups exports all groups + their items to a 2-sheet Excel.
+  // ExportRMGroups exports all groups + their items to a single-sheet Finance-format Excel.
   rpc ExportRMGroups(ExportRMGroupsRequest) returns (ExportRMGroupsResponse) {
     option (google.api.http) = {get: "/api/v1/finance/rm-groups/export"};
   }
