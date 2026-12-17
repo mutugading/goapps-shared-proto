@@ -540,6 +540,23 @@ message DuplicateTqmSampleRequestResponse {
   TqmSampleRequest data = 2;
 }
 
+// CreateTqmSampleFromColorRequest creates a SAMPLE DRAFT from an OK lab
+// variant of a COLOR request (K1, F2.6): customer from the COLOR, one advice
+// item with the COLOR product and the variant shade, source_request_id and
+// source_variant_id set.
+message CreateTqmSampleFromColorRequest {
+  // Source COLOR request.
+  int64 color_request_id = 1 [(buf.validate.field).int64.gt = 0];
+  // OK lab variant of that request.
+  int64 variant_id = 2 [(buf.validate.field).int64.gt = 0];
+}
+
+// CreateTqmSampleFromColorResponse returns the new SAMPLE DRAFT.
+message CreateTqmSampleFromColorResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleRequest data = 2;
+}
+
 // ListTqmSampleRequestHistoryRequest lists the status history of a request.
 message ListTqmSampleRequestHistoryRequest {
   int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
@@ -620,6 +637,14 @@ service TqmSampleRequestService {
   rpc DuplicateTqmSampleRequest(DuplicateTqmSampleRequestRequest) returns (DuplicateTqmSampleRequestResponse) {
     option (google.api.http) = {
       post: "/api/v1/finance/tqm-sample/requests/{request_id}/duplicate"
+      body: "*"
+    };
+  }
+  // CreateTqmSampleFromColor creates a SAMPLE DRAFT from an OK COLOR lab variant.
+  // Permission: finance.tqmsample.request.create.
+  rpc CreateTqmSampleFromColor(CreateTqmSampleFromColorRequest) returns (CreateTqmSampleFromColorResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/requests/{color_request_id}/from-color"
       body: "*"
     };
   }
