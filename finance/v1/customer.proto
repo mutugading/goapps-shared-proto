@@ -1,0 +1,218 @@
+syntax = "proto3";
+
+package finance.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+import "finance/v1/uom.proto";
+import "google/api/annotations.proto";
+
+// =============================================================================
+// CustomerService — finance customer master (mst_customer), synced read-only
+// from Oracle MGTDAT.OM_CUSTOMER via SyncCustomers (Q004). Referenced by TQM
+// sample requests and, later, CPR. A finance user may also create a row by hand
+// (source MANUAL); SyncCustomers never overwrites a MANUAL row.
+// There is no hard-delete RPC: DeactivateCustomer only flips is_active.
+// =============================================================================
+
+// FinanceCustomer is one row of the finance customer master (mst_customer).
+// Prefixed to avoid clashing with other customer messages in shared finance.v1.
+message FinanceCustomer {
+  // Numeric primary key (customer_id).
+  int64 customer_id = 1;
+  // Natural key, normalized upper-case (OM_CUSTOMER.CUST_CODE). Immutable.
+  string customer_code = 2;
+  // Display name (CUST_NAME).
+  string customer_name = 3;
+  // Optional short name (CUST_SHORT_NAME).
+  string customer_short_name = 4;
+  // Optional tax registration number / NPWP (CUST_TAX_REGN_NO).
+  string customer_tax_no = 5;
+  // Optional group head code (CUST_PARENT_CODE).
+  string customer_parent_code = 6;
+  // Whether the customer is active (not frozen in Orion).
+  bool is_active = 7;
+  // Provenance: "ORACLE" (synced) or "MANUAL" (hand-authored).
+  string customer_source = 8;
+  // Oracle-side creation timestamp (ISO 8601), empty if unknown.
+  string source_created_at = 9;
+  // Oracle-side update timestamp (ISO 8601), empty if unknown.
+  string source_updated_at = 10;
+  // Last successful Oracle sync (ISO 8601), empty if never synced.
+  string synced_at = 11;
+  // Audit metadata.
+  common.v1.AuditInfo audit = 16;
+}
+
+// CreateCustomerRequest creates a hand-authored (MANUAL) customer.
+message CreateCustomerRequest {
+  // Unique code (max 60 chars). Normalized to upper case server-side.
+  string customer_code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 60
+  }];
+  // Display name (max 300 chars).
+  string customer_name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 300
+  }];
+  // Optional short name (max 60 chars).
+  string customer_short_name = 3 [(buf.validate.field).string.max_len = 60];
+  // Optional tax registration number (max 60 chars).
+  string customer_tax_no = 4 [(buf.validate.field).string.max_len = 60];
+  // Optional group head code (max 60 chars).
+  string customer_parent_code = 5 [(buf.validate.field).string.max_len = 60];
+}
+
+// CreateCustomerResponse is the response for creating a customer.
+message CreateCustomerResponse {
+  common.v1.BaseResponse base = 1;
+  FinanceCustomer data = 2;
+}
+
+// GetCustomerRequest retrieves a customer by numeric id.
+message GetCustomerRequest {
+  int64 customer_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// GetCustomerResponse is the response for retrieving a customer.
+message GetCustomerResponse {
+  common.v1.BaseResponse base = 1;
+  FinanceCustomer data = 2;
+}
+
+// UpdateCustomerRequest updates a customer. The code is immutable (it is the
+// key the Oracle sync upserts on). is_active=false is also a deactivate path.
+message UpdateCustomerRequest {
+  int64 customer_id = 1 [(buf.validate.field).int64.gt = 0];
+  optional string customer_name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 300
+  }];
+  optional string customer_short_name = 3 [(buf.validate.field).string.max_len = 60];
+  optional string customer_tax_no = 4 [(buf.validate.field).string.max_len = 60];
+  optional string customer_parent_code = 5 [(buf.validate.field).string.max_len = 60];
+  optional bool is_active = 6;
+}
+
+// UpdateCustomerResponse is the response for updating a customer.
+message UpdateCustomerResponse {
+  common.v1.BaseResponse base = 1;
+  FinanceCustomer data = 2;
+}
+
+// DeactivateCustomerRequest soft-deactivates a customer. Not a delete.
+message DeactivateCustomerRequest {
+  int64 customer_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// DeactivateCustomerResponse is the response for deactivating a customer.
+message DeactivateCustomerResponse {
+  common.v1.BaseResponse base = 1;
+  FinanceCustomer data = 2;
+}
+
+// ListCustomersRequest lists customers with search, filter, and pagination.
+message ListCustomersRequest {
+  int32 page = 1 [(buf.validate.field).int32.gte = 1];
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // Search across code, name, and short name.
+  string search = 3 [(buf.validate.field).string.max_len = 100];
+  // Filter by active status.
+  ActiveFilter active_filter = 4;
+  // Filter by provenance. Empty = both.
+  string source_filter = 5 [(buf.validate.field).string = {
+    in: [
+      "",
+      "ORACLE",
+      "MANUAL"
+    ]
+  }];
+  // Sort field.
+  string sort_by = 6 [(buf.validate.field).string = {
+    in: [
+      "",
+      "code",
+      "name",
+      "short_name",
+      "is_active",
+      "source",
+      "synced_at",
+      "created_at"
+    ]
+  }];
+  // Sort direction.
+  string sort_order = 7 [(buf.validate.field).string = {
+    in: [
+      "",
+      "asc",
+      "desc"
+    ]
+  }];
+}
+
+// ListCustomersResponse is the response for listing customers.
+message ListCustomersResponse {
+  common.v1.BaseResponse base = 1;
+  repeated FinanceCustomer data = 2;
+  common.v1.PaginationResponse pagination = 3;
+}
+
+// SyncCustomersRequest triggers a synchronous Oracle-to-Postgres customer sync
+// from MGTDAT.OM_CUSTOMER (SELECT only). MANUAL rows are never overwritten.
+message SyncCustomersRequest {}
+
+// SyncCustomersResponse reports the outcome of one sync run.
+message SyncCustomersResponse {
+  common.v1.BaseResponse base = 1;
+  // Total rows read from Oracle.
+  int32 total_rows = 2;
+  // Rows newly inserted.
+  int32 inserted = 3;
+  // Rows refreshed from Oracle (changed).
+  int32 updated = 4;
+  // Rows left untouched (MANUAL-owned, unchanged, or an empty code).
+  int32 skipped = 5;
+  // Wall-clock duration in milliseconds.
+  int64 duration_ms = 6;
+}
+
+// CustomerService manages the finance customer master (mst_customer).
+service CustomerService {
+  // CreateCustomer creates a hand-authored (MANUAL) customer.
+  rpc CreateCustomer(CreateCustomerRequest) returns (CreateCustomerResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/customers"
+      body: "*"
+    };
+  }
+  // GetCustomer retrieves a customer by id.
+  rpc GetCustomer(GetCustomerRequest) returns (GetCustomerResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/customers/{customer_id}"};
+  }
+  // UpdateCustomer updates a customer's editable fields and/or active status.
+  rpc UpdateCustomer(UpdateCustomerRequest) returns (UpdateCustomerResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/finance/customers/{customer_id}"
+      body: "*"
+    };
+  }
+  // DeactivateCustomer soft-deactivates a customer (is_active = false).
+  rpc DeactivateCustomer(DeactivateCustomerRequest) returns (DeactivateCustomerResponse) {
+    option (google.api.http) = {delete: "/api/v1/finance/customers/{customer_id}"};
+  }
+  // ListCustomers lists customers with search, filter, and pagination.
+  rpc ListCustomers(ListCustomersRequest) returns (ListCustomersResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/customers"};
+  }
+  // SyncCustomers pulls the customer master from Oracle, skipping MANUAL rows.
+  rpc SyncCustomers(SyncCustomersRequest) returns (SyncCustomersResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/customers/sync"
+      body: "*"
+    };
+  }
+}

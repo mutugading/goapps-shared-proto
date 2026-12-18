@@ -1,0 +1,289 @@
+syntax = "proto3";
+
+package finance.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+import "finance/v1/tqm_sample_request.proto";
+import "google/api/annotations.proto";
+
+// =============================================================================
+// TqmSampleShipmentService — shipment and despatch of a request (PRD F4.1,
+// F4.2; legacy despatch screens). One shipment per request. The officer
+// creates it (request RESULT → READY_TO_SEND for COLOR, APPROVED →
+// READY_TO_SEND for SAMPLE); despatch (TQM_SAMPLE_DESPATCH or officer) fills
+// courier and package data (READY_TO_SEND → DESPATCHED). A COLOR shipment
+// gets shipment_no from the TQM_MKT counter (TQM/NNN/<roman month>/YYYY);
+// a SAMPLE shipment has none. Items are OK variants of the latest DONE lab
+// trial (COLOR) or the request's advice items (SAMPLE). Lookup-backed fields
+// hold a TqmSampleLookup code of the category named in their comment.
+// Weight and money are decimal strings (never float).
+// =============================================================================
+
+// =============================================================================
+// ENUMS
+// =============================================================================
+
+// TqmSampleShipmentStatus is the status of a shipment.
+enum TqmSampleShipmentStatus {
+  // Unspecified — "no filter" in list requests.
+  TQM_SAMPLE_SHIPMENT_STATUS_UNSPECIFIED = 0;
+  // Prepared by the officer; waiting for despatch. Editable.
+  TQM_SAMPLE_SHIPMENT_STATUS_READY = 1;
+  // Despatched (terminal, read-only).
+  TQM_SAMPLE_SHIPMENT_STATUS_DESPATCHED = 2;
+}
+
+// =============================================================================
+// ENTITIES
+// =============================================================================
+
+// TqmSampleShipmentItem is one shipped item: a lab variant (COLOR) or an
+// advice item (SAMPLE); exactly one of the two ids is set.
+message TqmSampleShipmentItem {
+  // Numeric primary key.
+  int64 item_id = 1;
+  // Lab variant (COLOR). 0 = none.
+  int64 variant_id = 2;
+  // Advice item (SAMPLE). 0 = none.
+  int64 advice_item_id = 3;
+  // Display text: dev_no and shade of the variant, or the advice item's
+  // product name. Output only.
+  string description = 4;
+}
+
+// TqmSampleShipment is the shipment of one request.
+message TqmSampleShipment {
+  // Numeric primary key.
+  int64 shipment_id = 1;
+  // Request being shipped.
+  int64 request_id = 2;
+  // Number of that request.
+  string request_no = 3;
+  // Customer name of that request (snapshot).
+  string customer_name = 4;
+  // Marketing number (TQM_MKT), COLOR only. Empty for SAMPLE. Output only.
+  string shipment_no = 5;
+  // Shipment status.
+  TqmSampleShipmentStatus status = 6;
+  // Send subject (lookup SEND_SUBJECT).
+  string subject = 7;
+  // Recipient (marketing) user id.
+  string recipient_user_id = 8;
+  // Recipient display name.
+  string recipient_name = 9;
+  // Notes.
+  string notes = 10;
+  // Courier (lookup COURIER). Empty until despatched.
+  string courier = 11;
+  // Shipping address.
+  string ship_address = 12;
+  // Number of packages.
+  int32 package_count = 13;
+  // Package dimensions, free text.
+  string dimensions = 14;
+  // Gross weight in kg, decimal string.
+  string gross_weight_kg = 15;
+  // Audit metadata.
+  common.v1.AuditInfo audit = 16;
+  // Rate per kg in currency_code, decimal string.
+  string rate_per_kg = 17;
+  // Currency of rate_per_kg (lookup CURRENCY).
+  string currency_code = 18;
+  // Despatch date (YYYY-MM-DD). Empty until despatched.
+  string despatch_date = 19;
+  // Despatching user id. Empty until despatched.
+  string despatched_by = 20;
+  // Shipped items.
+  repeated TqmSampleShipmentItem items = 21;
+}
+
+// =============================================================================
+// ACTIONS
+// =============================================================================
+
+// CreateTqmSampleShipmentRequest creates the READY shipment of a request and
+// moves the request to READY_TO_SEND. Give variant_ids for COLOR or
+// advice_item_ids for SAMPLE (at least one item).
+message CreateTqmSampleShipmentRequest {
+  // COLOR request in RESULT or SAMPLE request in APPROVED.
+  int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Send subject (lookup SEND_SUBJECT).
+  string subject = 2 [(buf.validate.field).string.max_len = 30];
+  // Recipient (marketing) user id. Empty = none.
+  string recipient_user_id = 3 [(buf.validate.field).string.max_len = 64];
+  // Notes.
+  string notes = 4 [(buf.validate.field).string.max_len = 2000];
+  // OK variants of the latest DONE trial (COLOR).
+  repeated int64 variant_ids = 5 [(buf.validate.field).repeated = {
+    max_items: 200
+    unique: true
+    items: {
+      int64: {gt: 0}
+    }
+  }];
+  // Advice items of the request (SAMPLE).
+  repeated int64 advice_item_ids = 6 [(buf.validate.field).repeated = {
+    max_items: 200
+    unique: true
+    items: {
+      int64: {gt: 0}
+    }
+  }];
+  // Request status the caller saw. When set and the request is no longer in
+  // it, the create fails with FailedPrecondition. UNSPECIFIED = no check.
+  TqmSampleRequestStatus expected_status = 7 [(buf.validate.field).enum.defined_only = true];
+}
+
+// CreateTqmSampleShipmentResponse returns the new READY shipment.
+message CreateTqmSampleShipmentResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleShipment data = 2;
+}
+
+// UpdateTqmSampleShipmentRequest replaces subject, notes, and items of a
+// READY shipment. A despatched shipment cannot be edited.
+message UpdateTqmSampleShipmentRequest {
+  int64 shipment_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Send subject (lookup SEND_SUBJECT).
+  string subject = 2 [(buf.validate.field).string.max_len = 30];
+  // Notes.
+  string notes = 3 [(buf.validate.field).string.max_len = 2000];
+  // Replacement variant items (COLOR).
+  repeated int64 variant_ids = 4 [(buf.validate.field).repeated = {
+    max_items: 200
+    unique: true
+    items: {
+      int64: {gt: 0}
+    }
+  }];
+  // Replacement advice items (SAMPLE).
+  repeated int64 advice_item_ids = 5 [(buf.validate.field).repeated = {
+    max_items: 200
+    unique: true
+    items: {
+      int64: {gt: 0}
+    }
+  }];
+}
+
+// UpdateTqmSampleShipmentResponse returns the updated shipment.
+message UpdateTqmSampleShipmentResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleShipment data = 2;
+}
+
+// DespatchTqmSampleShipmentRequest despatches a READY shipment and moves the
+// request to DESPATCHED.
+message DespatchTqmSampleShipmentRequest {
+  int64 shipment_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Courier (lookup COURIER).
+  string courier = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+  }];
+  // Shipping address. Empty = the advice ship_address (SAMPLE).
+  string ship_address = 3 [(buf.validate.field).string.max_len = 1000];
+  // Number of packages.
+  int32 package_count = 4 [(buf.validate.field).int32.gt = 0];
+  // Package dimensions, free text.
+  string dimensions = 5 [(buf.validate.field).string.max_len = 100];
+  // Gross weight in kg, decimal string, > 0.
+  string gross_weight_kg = 6 [(buf.validate.field).string = {
+    max_len: 30
+    pattern: "^[0-9]{1,12}(\\.[0-9]{1,6})?$"
+  }];
+  // Rate per kg in currency_code, decimal string, >= 0.
+  string rate_per_kg = 7 [(buf.validate.field).string = {
+    max_len: 30
+    pattern: "^[0-9]{1,12}(\\.[0-9]{1,6})?$"
+  }];
+  // Currency of rate_per_kg (lookup CURRENCY). Empty = IDR.
+  string currency_code = 8 [(buf.validate.field).string = {
+    max_len: 10
+    pattern: "^$|^[A-Z0-9]{1,10}$"
+  }];
+  // Despatch date (YYYY-MM-DD).
+  string despatch_date = 9 [(buf.validate.field).string.pattern = "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"];
+}
+
+// DespatchTqmSampleShipmentResponse returns the DESPATCHED shipment.
+message DespatchTqmSampleShipmentResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleShipment data = 2;
+}
+
+// =============================================================================
+// QUERIES
+// =============================================================================
+
+// GetTqmSampleShipmentByRequestRequest retrieves the shipment of a request.
+message GetTqmSampleShipmentByRequestRequest {
+  int64 request_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// GetTqmSampleShipmentByRequestResponse returns the shipment; NotFound when
+// the request has none yet.
+message GetTqmSampleShipmentByRequestResponse {
+  common.v1.BaseResponse base = 1;
+  TqmSampleShipment data = 2;
+}
+
+// ListTqmSampleShipmentsRequest lists shipments (despatch queue).
+message ListTqmSampleShipmentsRequest {
+  int32 page = 1 [(buf.validate.field).int32.gte = 1];
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // Filter by status. UNSPECIFIED = all.
+  TqmSampleShipmentStatus status = 3 [(buf.validate.field).enum.defined_only = true];
+  // Search across shipment_no, request_no, and customer name.
+  string search = 4 [(buf.validate.field).string.max_len = 100];
+}
+
+// ListTqmSampleShipmentsResponse is the response for listing shipments.
+message ListTqmSampleShipmentsResponse {
+  common.v1.BaseResponse base = 1;
+  repeated TqmSampleShipment data = 2;
+  common.v1.PaginationResponse pagination = 3;
+}
+
+// =============================================================================
+// SERVICE
+// =============================================================================
+
+// TqmSampleShipmentService manages shipments and despatch.
+// Permissions: finance.tqmsample.shipment.{view,create,update,send}
+// (send = despatch).
+service TqmSampleShipmentService {
+  // CreateTqmSampleShipment creates the READY shipment of a request.
+  rpc CreateTqmSampleShipment(CreateTqmSampleShipmentRequest) returns (CreateTqmSampleShipmentResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/shipments"
+      body: "*"
+    };
+  }
+  // UpdateTqmSampleShipment edits a READY shipment.
+  rpc UpdateTqmSampleShipment(UpdateTqmSampleShipmentRequest) returns (UpdateTqmSampleShipmentResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/finance/tqm-sample/shipments/{shipment_id}"
+      body: "*"
+    };
+  }
+  // DespatchTqmSampleShipment despatches a READY shipment.
+  rpc DespatchTqmSampleShipment(DespatchTqmSampleShipmentRequest) returns (DespatchTqmSampleShipmentResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/tqm-sample/shipments/{shipment_id}/despatch"
+      body: "*"
+    };
+  }
+  // GetTqmSampleShipmentByRequest retrieves the shipment of a request.
+  rpc GetTqmSampleShipmentByRequest(GetTqmSampleShipmentByRequestRequest) returns (GetTqmSampleShipmentByRequestResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/shipments/by-request/{request_id}"};
+  }
+  // ListTqmSampleShipments lists shipments with filters and pagination.
+  rpc ListTqmSampleShipments(ListTqmSampleShipmentsRequest) returns (ListTqmSampleShipmentsResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/tqm-sample/shipments"};
+  }
+}

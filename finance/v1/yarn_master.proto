@@ -44,12 +44,12 @@ message Machine {
   int32 no_of_position = 6;
   // Number of ends per position.
   int32 no_of_end = 7;
-  // Machine speed in m/min.
-  double mc_speed = 8;
+  // Deprecated (2026-11): speed/efficiency are per-product params (MC_SPEED / MC_EFFICIENCY), no longer stored via the machine master. Ignored by the server.
+  double mc_speed = 8 [deprecated = true];
   // Optional machine RPM.
   optional double machine_rpm = 9;
-  // Machine efficiency as a percentage (default 95).
-  double mc_efficiency = 10;
+  // Deprecated (2026-11): speed/efficiency are per-product params (MC_SPEED / MC_EFFICIENCY), no longer stored via the machine master. Ignored by the server.
+  double mc_efficiency = 10 [deprecated = true];
   // Optional power cost per day in USD.
   optional double power_per_day = 11;
   // Whether the record is active.
@@ -110,15 +110,21 @@ message CreateMachineRequest {
   int32 no_of_position = 5 [(buf.validate.field).int32.gte = 0];
   // Number of ends per position (≥ 1).
   int32 no_of_end = 6 [(buf.validate.field).int32.gte = 1];
-  // Machine speed in m/min (≥ 0).
-  double mc_speed = 7 [(buf.validate.field).double.gte = 0];
+  // Deprecated (2026-11): speed/efficiency are per-product params (MC_SPEED / MC_EFFICIENCY), no longer stored via the machine master. Ignored by the server.
+  double mc_speed = 7 [
+    (buf.validate.field).double.gte = 0,
+    deprecated = true
+  ];
   // Optional machine RPM.
   optional double machine_rpm = 8;
-  // Machine efficiency percentage (0-100).
-  double mc_efficiency = 9 [(buf.validate.field).double = {
-    gte: 0
-    lte: 100
-  }];
+  // Deprecated (2026-11): speed/efficiency are per-product params (MC_SPEED / MC_EFFICIENCY), no longer stored via the machine master. Ignored by the server.
+  double mc_efficiency = 9 [
+    (buf.validate.field).double = {
+      gte: 0
+      lte: 100
+    },
+    deprecated = true
+  ];
   // Optional power cost per day in USD.
   optional double power_per_day = 10;
   // Optional notes (max 1000 chars).
@@ -194,15 +200,21 @@ message UpdateMachineRequest {
   optional int32 no_of_position = 5 [(buf.validate.field).int32.gte = 0];
   // Updated number of ends per position.
   optional int32 no_of_end = 6 [(buf.validate.field).int32.gte = 1];
-  // Updated machine speed.
-  optional double mc_speed = 7 [(buf.validate.field).double.gte = 0];
+  // Deprecated (2026-11): speed/efficiency are per-product params (MC_SPEED / MC_EFFICIENCY), no longer stored via the machine master. Ignored by the server.
+  optional double mc_speed = 7 [
+    (buf.validate.field).double.gte = 0,
+    deprecated = true
+  ];
   // Updated machine RPM.
   optional double machine_rpm = 8;
-  // Updated machine efficiency percentage.
-  optional double mc_efficiency = 9 [(buf.validate.field).double = {
-    gte: 0
-    lte: 100
-  }];
+  // Deprecated (2026-11): speed/efficiency are per-product params (MC_SPEED / MC_EFFICIENCY), no longer stored via the machine master. Ignored by the server.
+  optional double mc_efficiency = 9 [
+    (buf.validate.field).double = {
+      gte: 0
+      lte: 100
+    },
+    deprecated = true
+  ];
   // Updated power cost per day.
   optional double power_per_day = 10;
   // Updated notes (max 1000 chars).
@@ -1332,6 +1344,20 @@ message MBHead {
   // workflow step (principle U-2) and is left untouched by RequestUnlockMBHead —
   // never substitute one for the other.
   optional string mbh_unlock_reason = 45;
+  // Oracle Orion item code (VARCHAR(200), optional; empty = none).
+  string mbh_orion_item_code = 46;
+  // FG (finished-goods) product link, cost_product_master id (0 = not linked). mb-spin-fg-poy-link.
+  int64 fg_product_id = 47;
+  // FG product ERP item code (read-only, denormalized).
+  string fg_item_code = 48;
+  // FG product code (read-only, denormalized).
+  string fg_product_code = 49;
+  // FG product name (read-only, denormalized).
+  string fg_product_name = 50;
+  // UUID of the newer head that superseded this one (empty = not superseded).
+  string superseded_by_head_id = 51;
+  // Timestamp when superseded (empty = not superseded).
+  string superseded_at = 52;
 }
 
 // CreateMBHeadRequest is the request for creating an MB Head record.
@@ -1394,6 +1420,10 @@ message CreateMBHeadRequest {
   }];
   // Additional shades (max 2).
   repeated MBHeadShadeInput additional_shades = 22 [(buf.validate.field).repeated.max_items = 2];
+  // Oracle Orion item code (optional, max 200; empty = none).
+  optional string mbh_orion_item_code = 23 [(buf.validate.field).string.max_len = 200];
+  // FG product link (cost_product_master id). 0 = not set.
+  int64 fg_product_id = 24 [(buf.validate.field).int64.gte = 0];
 }
 
 // CreateMBHeadResponse is the response for creating an MB Head record.
@@ -1481,6 +1511,10 @@ message UpdateMBHeadRequest {
   // Whether additional_shades should replace the stored shade list. Only when true is the
   // list rewritten. Legacy forms omit this flag, so their updates never wipe existing shades.
   optional bool replace_additional_shades = 23;
+  // Oracle Orion item code (max 200). Absent = unchanged, "" = clear.
+  optional string mbh_orion_item_code = 24 [(buf.validate.field).string.max_len = 200];
+  // FG product link (cost_product_master id). Absent = unchanged; 0 = clear the link.
+  optional int64 fg_product_id = 25 [(buf.validate.field).int64.gte = 0];
 }
 
 // UpdateMBHeadResponse is the response for updating an MB Head record.
@@ -1541,6 +1575,24 @@ message ListMBHeadsRequest {
   // has no column pointing back to MB. NOTE: this column is only populated when a head reaches
   // VALIDATED (mb_autogen_repository.go), so a still-DRAFT head will not be found by this filter.
   int64 cost_product_id = 7;
+  // Filter by entry status (mbh_entry_status). Empty = no filter (backward compatible).
+  // Multiple values are OR-ed. Allowed: DRAFT, SUBMITTED, APPROVED, VALIDATED, UN_APPROVED, REVOKED, REJECTED.
+  repeated string entry_statuses = 8 [(buf.validate.field).repeated = {
+    max_items: 7
+    items: {
+      string: {
+        in: [
+          "DRAFT",
+          "SUBMITTED",
+          "APPROVED",
+          "VALIDATED",
+          "UN_APPROVED",
+          "REVOKED",
+          "REJECTED"
+        ]
+      }
+    }
+  }];
 }
 
 // ListMBHeadsResponse is the response for listing MB Head records.
@@ -1769,6 +1821,8 @@ message ApproveMBHeadResponse {
 message ValidateMBHeadRequest {
   // MB Head UUID.
   string mbh_id = 1 [(buf.validate.field).string.uuid = true];
+  // Set true to confirm superseding older spins reported by PreviewMBHeadSupersede.
+  bool confirm_supersede = 2;
 }
 
 // ValidateMBHeadResponse is the response for validating an MB Head.
@@ -2106,6 +2160,30 @@ message MBSpin {
   string mbs_shade_name = 25;
   // Cross section, copied down from MB Head at auto-gen. Read-only lineage field.
   string mbs_cross_section = 26;
+  // Oracle Orion item code (output-only, read-only; inherited from head when empty).
+  string mbs_orion_item_code = 27;
+  // FG product link, cost_product_master id (0 = not linked). mb-spin-fg-poy-link.
+  int64 fg_product_id = 28;
+  // FG product ERP item code (read-only, denormalized).
+  string fg_item_code = 29;
+  // FG product code (read-only, denormalized).
+  string fg_product_code = 30;
+  // FG product name (read-only, denormalized).
+  string fg_product_name = 31;
+  // How the FG link was derived (RECIPE | DUPLICATE | MANUAL | BACKFILL; empty = none).
+  string fg_link_source = 32;
+  // UUID of the spin that superseded this one (empty = not superseded).
+  string superseded_by_spin_id = 33;
+  // Timestamp when superseded (empty = not superseded).
+  string superseded_at = 34;
+  // Code of the superseding spin (convenience for the "Superseded -> <code>" badge).
+  string superseded_by_spin_code = 35;
+  // True when the FG link follows the recipe and cannot be edited on the spin
+  // (link source RECIPE, or root spin of a recipe that has an FG). Read-only.
+  bool fg_follows_recipe = 36;
+  // UUID of the spin this one was duplicated from (empty = root spin). Child
+  // spins (non-empty) cannot be duplicated again.
+  string parent_spin_id = 37;
 }
 
 // CreateMBSpinRequest is the request for creating an MB Spin record.
@@ -2216,6 +2294,11 @@ message UpdateMBSpinRequest {
   optional bool mbs_ldr_lock_actual = 18;
   // Optional VS reference number. Absent = leave unchanged.
   optional string mbs_vs_number = 19 [(buf.validate.field).string.max_len = 50];
+
+  // Optional FG (POY) product link (mb-spin-fg-poy-link P8). Absent = leave unchanged,
+  // 0 = clear the link, >0 = link to this active POY product (link source MANUAL).
+  // Rejected for spins whose FG comes from their recipe (link source RECIPE) and for superseded/inactive spins.
+  optional int64 fg_product_id = 20 [(buf.validate.field).int64.gte = 0];
 }
 
 // UpdateMBSpinResponse is the response for updating an MB Spin record.
@@ -2291,6 +2374,14 @@ message ListMBSpinsRequest {
       "desc"
     ]
   }];
+  // Filter by FG product id. 0 = no filter.
+  int64 fg_product_id = 8 [(buf.validate.field).int64.gte = 0];
+  // Search by FG product code / name / orion item code (max 200 chars).
+  string fg_search = 9 [(buf.validate.field).string.max_len = 200];
+  // Include superseded spins. Default false = superseded spins are hidden; true = list them too.
+  bool include_superseded = 10;
+  // Filter by shade, loose match (case, spaces and dashes ignored: "Y145T" = "y-145 t"). Empty = no filter.
+  string shade_code = 11 [(buf.validate.field).string.max_len = 50];
 }
 
 // ListMBSpinsResponse is the response for listing MB Spin records.
@@ -2403,6 +2494,23 @@ message DuplicateMBSpinRequest {
   // zero. Absent means the source value is copied as-is. Same stricter-than-
   // Create/Update reasoning as mbs_denier above.
   optional int32 mbs_filament = 5 [(buf.validate.field).int32.gt = 0];
+  // FG product link for the clone (cost_product_master id). 0 = no FG link (the source FG is never copied; it would collide on shade+FG).
+  int64 fg_product_id = 6 [(buf.validate.field).int64.gte = 0];
+  // Optional LDR for the clone, strictly greater than zero. When set the clone
+  // gets run_ldr = ldr_calculated = this value, adjustment NULL and the LDR is
+  // locked as actual (immune to the parent's LDR cascade). Absent means the
+  // source LDR values are copied as before.
+  optional double mbs_run_ldr_pct = 7 [(buf.validate.field).double.gt = 0];
+  // Optional target cross section code for the clone (master cross-section
+  // code, e.g. "TBL"); an unknown/inactive code is rejected. Absent means the
+  // source cross section is copied. The cross section never changes the LDR
+  // (conversion is display-only): without mbs_run_ldr_pct the clone's
+  // ldr_calculated is the source's calculated LDR scaled by denier/filament,
+  // with adjustment and run_ldr left NULL.
+  optional string mbs_cross_section = 8 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 20
+  }];
 }
 
 // MBSpinRecalcSkipped is one child spin that the duplicate/recalc pass did NOT
@@ -2473,7 +2581,7 @@ message GetLookupFillValuesRequest {
 // GetLookupFillValuesResponse returns numeric and text fills to auto-populate CAPP params.
 message GetLookupFillValuesResponse {
   common.v1.BaseResponse base = 1;
-  // param_code → numeric value to fill (e.g., {"MC_SPEED": 800.0, "MC_EFFICIENCY": 92.0}).
+  // param_code → numeric value to fill (e.g., {"NO_OF_POSITION": 504.0, "NO_OF_END": 2.0}).
   map<string, double> numeric_fills = 2;
   // param_code → text value to fill (e.g., {"MB_DYE_NAME": "CIBA RED"}).
   map<string, string> text_fills = 3;
@@ -2855,6 +2963,11 @@ service MBHeadService {
   rpc ListBulkMBHeadJobFailures(ListBulkMBHeadJobFailuresRequest) returns (ListBulkMBHeadJobFailuresResponse) {
     option (google.api.http) = {get: "/api/v1/finance/mb-heads/bulk-jobs/{job_id}/failures"};
   }
+
+  // PreviewMBHeadSupersede previews which older spins/heads/products a Validate would supersede.
+  rpc PreviewMBHeadSupersede(PreviewMBHeadSupersedeRequest) returns (PreviewMBHeadSupersedeResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/mb-heads/{mbh_id}/supersede-preview"};
+  }
 }
 
 // MBSpinService manages Melange Batch spin detail data (child of MBHead).
@@ -2908,6 +3021,27 @@ service MBSpinService {
   rpc DuplicateMBSpin(DuplicateMBSpinRequest) returns (DuplicateMBSpinResponse) {
     option (google.api.http) = {
       post: "/api/v1/finance/mb-heads/{mbh_id}/spins/{mbs_id}/duplicate"
+      body: "*"
+    };
+  }
+
+  // UnsupersedeMBSpin reverts a supersede, restoring the old spin and repointing params back.
+  rpc UnsupersedeMBSpin(UnsupersedeMBSpinRequest) returns (UnsupersedeMBSpinResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/mb-heads/{mbh_id}/spins/{mbs_id}/unsupersede"
+      body: "*"
+    };
+  }
+
+  // PreviewReplaceMBSpin previews replacing spin mbs_id with new_mbs_id (read-only).
+  rpc PreviewReplaceMBSpin(PreviewReplaceMBSpinRequest) returns (PreviewReplaceMBSpinResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/mb-spins/{mbs_id}/replace-preview"};
+  }
+
+  // ReplaceMBSpin repoints MB_SP_CODE params from mbs_id to new_mbs_id (no new spin row).
+  rpc ReplaceMBSpin(ReplaceMBSpinRequest) returns (ReplaceMBSpinResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/mb-spins/{mbs_id}/replace"
       body: "*"
     };
   }
@@ -4834,4 +4968,215 @@ service MBDozingService {
       body: "*"
     };
   }
+}
+
+// =============================================================================
+// MB Spin <-> FG/POY link: supersede preview + unsupersede (mb-spin-fg-poy-link).
+// =============================================================================
+
+// PreviewMBHeadSupersedeRequest asks what Validate of this head would supersede.
+message PreviewMBHeadSupersedeRequest {
+  // MB Head UUID.
+  string mbh_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// MBSupersedeFilledByCount counts affected param rows per filled_by source.
+message MBSupersedeFilledByCount {
+  // Param filled_by source (e.g. AUTOFILL, MANUAL, IMPORT).
+  string filled_by = 1;
+  // Number of rows.
+  int32 count = 2;
+}
+
+// MBSupersedeAffectedProduct is a product whose MB_SP_CODE param would be repointed.
+message MBSupersedeAffectedProduct {
+  // cost_product_master id.
+  int64 product_sys_id = 1;
+  // Product code.
+  string product_code = 2;
+  // Product name.
+  string product_name = 3;
+  // Param filled_by source for this product.
+  string filled_by = 4;
+}
+
+// MBSupersedeCandidate describes one old spin that would be superseded.
+message MBSupersedeCandidate {
+  // Old spin UUID.
+  string old_spin_id = 1;
+  // Old spin code.
+  string old_spin_code = 2;
+  // Shade code.
+  string shade_code = 3;
+  // FG product id (0 = none).
+  int64 fg_product_id = 4;
+  // FG product code.
+  string fg_product_code = 5;
+  // Old head UUID.
+  string old_head_id = 6;
+  // Old head code.
+  string old_head_code = 7;
+  // True if the old head would be deactivated.
+  bool old_head_will_deactivate = 8;
+  // Product sys id of the old MB product.
+  int64 old_mb_product_sys_id = 9;
+  // True if the old MB product would be deactivated.
+  bool old_mb_product_will_deactivate = 10;
+  // Param rows that would be repointed (pointer rows).
+  int32 param_rows_pointer = 11;
+  // Param rows that are text-only (not repointed).
+  int32 param_rows_text_only = 12;
+  // Breakdown of affected rows by filled_by.
+  repeated MBSupersedeFilledByCount filled_by_counts = 13;
+  // Products affected.
+  repeated MBSupersedeAffectedProduct affected_products = 14;
+  // Warnings (e.g. duplicated orion code text rows not repointed).
+  repeated string warnings = 15;
+}
+
+// MBHeadSupersedePreview is the preview payload.
+message MBHeadSupersedePreview {
+  // True when the caller must pass confirm_supersede=true on Validate.
+  bool requires_confirmation = 1;
+  // Candidates that would be superseded.
+  repeated MBSupersedeCandidate candidates = 2;
+}
+
+// PreviewMBHeadSupersedeResponse is the response for PreviewMBHeadSupersede.
+message PreviewMBHeadSupersedeResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // Preview data.
+  MBHeadSupersedePreview data = 2;
+}
+
+// UnsupersedeMBSpinRequest reverts a supersede of a spin.
+message UnsupersedeMBSpinRequest {
+  // Parent MB Head UUID (path parameter; optional, ignored when empty).
+  string mbh_id = 1 [(buf.validate.field) = {
+    ignore: IGNORE_IF_ZERO_VALUE
+    string: {uuid: true}
+  }];
+  // Superseded MB Spin UUID.
+  string mbs_id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+// MBUnsupersedeSkippedParam is a param row that could not be reverted.
+message MBUnsupersedeSkippedParam {
+  // cost_product_param_value id.
+  int64 cpp_value_id = 1;
+  // Product sys id.
+  int64 product_sys_id = 2;
+  // Product code.
+  string product_code = 3;
+  // Param code.
+  string param_code = 4;
+  // Reason skipped.
+  string reason = 5;
+}
+
+// UnsupersedeMBSpinResponse is the response for UnsupersedeMBSpin.
+message UnsupersedeMBSpinResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // Restored spin.
+  MBSpin data = 2;
+  // Number of param rows reverted.
+  int32 params_reverted = 3;
+  // Param rows skipped.
+  repeated MBUnsupersedeSkippedParam skipped = 4;
+}
+
+// PreviewReplaceMBSpinRequest requests a replace preview.
+message PreviewReplaceMBSpinRequest {
+  // Spin to be replaced (path parameter).
+  string mbs_id = 1 [(buf.validate.field).string.uuid = true];
+  // Replacement spin (query parameter).
+  string new_mbs_id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+// MBReplaceSpinInfo summarizes one side of a replace.
+message MBReplaceSpinInfo {
+  // Spin UUID.
+  string spin_id = 1;
+  // Spin code.
+  string spin_code = 2;
+  // Shade code.
+  string shade_code = 3;
+  // Head UUID.
+  string head_id = 4;
+  // Head code.
+  string head_code = 5;
+}
+
+// MBReplaceAffectedProduct is a product whose params would be repointed.
+message MBReplaceAffectedProduct {
+  // cost_product_master id.
+  int64 product_sys_id = 1;
+  // Product code.
+  string product_code = 2;
+  // Product name.
+  string product_name = 3;
+  // Param rows that would be repointed for this product.
+  int32 param_rows = 4;
+  // True when the product is locked and will be skipped.
+  bool locked = 5;
+}
+
+// MBReplacePreview is the replace preview payload.
+message MBReplacePreview {
+  // Spin being replaced.
+  MBReplaceSpinInfo old_spin = 1;
+  // Replacement spin.
+  MBReplaceSpinInfo new_spin = 2;
+  // Products affected.
+  repeated MBReplaceAffectedProduct affected_products = 3;
+  // Total param rows that would be repointed.
+  int32 total_param_rows = 4;
+  // True if the old head would be deactivated.
+  bool will_deactivate_head = 5;
+  // True if the old MB product would be deactivated.
+  bool will_deactivate_product = 6;
+  // Warnings.
+  repeated string warnings = 7;
+}
+
+// PreviewReplaceMBSpinResponse is the response for PreviewReplaceMBSpin.
+message PreviewReplaceMBSpinResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // Preview data.
+  MBReplacePreview data = 2;
+}
+
+// ReplaceMBSpinRequest executes a replace.
+message ReplaceMBSpinRequest {
+  // Spin to be replaced (path parameter).
+  string mbs_id = 1 [(buf.validate.field).string.uuid = true];
+  // Replacement spin.
+  string new_mbs_id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+// MBReplaceResult is the replace result payload.
+message MBReplaceResult {
+  // Batch id for audit/undo.
+  string batch_id = 1;
+  // Param rows repointed.
+  int32 repointed_rows = 2;
+  // Product sys ids affected.
+  repeated int64 affected_product_ids = 3;
+  // Heads deactivated.
+  repeated string deactivated_head_ids = 4;
+  // Product sys ids deactivated.
+  repeated int64 deactivated_product_ids = 5;
+  // Warnings (e.g. locked products skipped).
+  repeated string warnings = 6;
+}
+
+// ReplaceMBSpinResponse is the response for ReplaceMBSpin.
+message ReplaceMBSpinResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // Result data.
+  MBReplaceResult data = 2;
 }
