@@ -1,0 +1,94 @@
+syntax = "proto3";
+
+package payroll.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+
+// =============================================================================
+// Bank report text per division (D-121, T216): the Mandiri branch, the escrow
+// (company) account and the two signers of the BANK cover letter, one row per
+// (company, division) in pyr_report_division. The BANK export (API and CLI)
+// reads the row of the run's division and fails with BUSINESS_RULE when it is
+// missing; there is no fallback to another division or to the environment.
+// The company name, letterhead and transfer fee stay in the deployment secret.
+//
+// Reads need payroll.master.company.view, writes payroll.master.company.update
+// (no new permission). Rows are scoped like the division: a caller sees and
+// writes only the divisions in their scope. Every effective upsert writes one
+// pyr_audit_log row with the values before and after; an identical upsert is a
+// no-op. The escrow account is the company's account, not employee PII.
+// =============================================================================
+
+// ReportDivision is one pyr_report_division row.
+message ReportDivision {
+  int32 company_id = 1;
+  string division = 2;
+  string bank_branch = 3; // Bank Mandiri branch, e.g. "SOLO".
+  string escrow_account = 4;
+  string signer1_name = 5;
+  string signer1_title = 6;
+  string signer2_name = 7;
+  string signer2_title = 8;
+  string updated_by = 9; // Last writer (created_by when never updated).
+  string updated_at = 10; // RFC 3339, last write.
+}
+
+// ListReportDivisionsRequest lists the rows of one company for the divisions
+// in the caller's scope, ordered by division. Divisions without a row are not
+// listed (combine with ListDivisions to show them).
+message ListReportDivisionsRequest {
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+}
+
+message ListReportDivisionsResponse {
+  common.v1.BaseResponse base = 1;
+  repeated ReportDivision data = 2;
+}
+
+// UpsertReportDivisionRequest creates or replaces the row of (company_id,
+// division). Every text is trimmed and required (1..100 characters, escrow
+// account 1..40); control characters are refused. The division must exist in
+// the company (pyr_division_ref) and be in the caller's scope.
+message UpsertReportDivisionRequest {
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  string division = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+  }];
+  string bank_branch = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  string escrow_account = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 40
+  }];
+  string signer1_name = 5 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  string signer1_title = 6 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  string signer2_name = 7 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  string signer2_title = 8 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+}
+
+message UpsertReportDivisionResponse {
+  common.v1.BaseResponse base = 1;
+  ReportDivision data = 2;
+}

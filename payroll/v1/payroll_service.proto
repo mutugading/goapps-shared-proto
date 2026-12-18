@@ -14,6 +14,7 @@ import "payroll/v1/empsync.proto";
 import "payroll/v1/gl.proto";
 import "payroll/v1/master.proto";
 import "payroll/v1/report.proto";
+import "payroll/v1/report_division.proto";
 import "payroll/v1/ruleset.proto";
 import "payroll/v1/run.proto";
 import "payroll/v1/subsidy.proto";
@@ -390,5 +391,19 @@ service PayrollService {
   }
   rpc GetWorkdays(GetWorkdaysRequest) returns (GetWorkdaysResponse) {
     option (google.api.http) = {get: "/api/v1/payroll/calendar/workdays"};
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bank report text per division (D-121, T216): read payroll.master.company.view, write
+  // payroll.master.company.update
+  // ---------------------------------------------------------------------------
+  rpc ListReportDivisions(ListReportDivisionsRequest) returns (ListReportDivisionsResponse) {
+    option (google.api.http) = {get: "/api/v1/payroll/companies/{company_id}/report-divisions"};
+  }
+  rpc UpsertReportDivision(UpsertReportDivisionRequest) returns (UpsertReportDivisionResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/payroll/companies/{company_id}/report-divisions/{division}"
+      body: "*"
+    };
   }
 }
