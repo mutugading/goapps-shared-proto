@@ -187,10 +187,22 @@ message KypMaterial {
   // Generated name "{type} {denier}/{filament} {luster} {shade}" (KD-04).
   // Response-only: computed by the server, never stored, ignored on save.
   string material_display_name = 15;
+  // Materials this material is made from (KD-11, e.g. POY -> ATY). Empty for a raw material.
+  repeated KypMaterialSource sources = 16;
   // Flow chart node X position.
   double position_x = 21;
   // Flow chart node Y position.
   double position_y = 22;
+}
+
+// KypMaterialSource is one source material of a material (KD-11 kyp_material_source).
+message KypMaterialSource {
+  // ref_key of the source material (same revision).
+  string source_ref = 1;
+  // Number of ends taken from the source (the "X3" of the flow chart). At least 1.
+  int32 ends = 2;
+  // Display order within the material.
+  int32 sort_order = 3;
 }
 
 // KypStepSource is one input of a step (KD-02 kyp_step_input).
@@ -371,10 +383,33 @@ message KypMaterialData {
     gte: 0
     lte: 10000
   }];
+  // Source materials (KD-11, max 20). Each must be another material of the same revision,
+  // and the material graph must have no cycle.
+  repeated KypMaterialSourceData sources = 13 [(buf.validate.field).repeated.max_items = 20];
   // Flow chart node X position.
   double position_x = 21 [(buf.validate.field).double.finite = true];
   // Flow chart node Y position.
   double position_y = 22 [(buf.validate.field).double.finite = true];
+}
+
+// KypMaterialSourceData is one writable source material of a material (KD-11).
+message KypMaterialSourceData {
+  // ref_key of the source material (same revision, not the material itself).
+  string source_ref = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+    pattern: "^[A-Za-z0-9_-]+$"
+  }];
+  // Number of ends taken from the source (1-999).
+  int32 ends = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 999
+  }];
+  // Display order within the material.
+  int32 sort_order = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 1000
+  }];
 }
 
 // KypStepSourceData is one writable step input.
