@@ -280,6 +280,20 @@ service PayrollService {
   }
 
   // ---------------------------------------------------------------------------
+  // GL export layout (D-116 (5), T209): read payroll.report.data.view, write
+  // payroll.gl.setup.update (SECURITY DEFINER function, one audit row)
+  // ---------------------------------------------------------------------------
+  rpc GetGLExportLayout(GetGLExportLayoutRequest) returns (GetGLExportLayoutResponse) {
+    option (google.api.http) = {get: "/api/v1/payroll/gl/export-layout"};
+  }
+  rpc UpdateGLExportLayout(UpdateGLExportLayoutRequest) returns (UpdateGLExportLayoutResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/payroll/gl/export-layout"
+      body: "*"
+    };
+  }
+
+  // ---------------------------------------------------------------------------
   // Distribution read + pre-check (D-99, T138): create/send/resend/cancel stay in the CLI
   // ---------------------------------------------------------------------------
   rpc ListDistributionBatches(ListDistributionBatchesRequest) returns (ListDistributionBatchesResponse) {

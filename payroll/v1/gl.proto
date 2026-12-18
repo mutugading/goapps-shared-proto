@@ -447,3 +447,71 @@ message UpsertFxRateResponse {
   common.v1.BaseResponse base = 1;
   FxRate data = 2;
 }
+
+// =============================================================================
+// GL export layout (D-116 (5), T209): order and header text of the 13 columns
+// of sheet `upload` (xlsx) and the Orion CSV (11§4.4). The 13 field keys are
+// fixed and each must appear exactly once; only their order and header text
+// can change. Read needs payroll.report.data.view, write needs
+// payroll.gl.setup.update.
+// =============================================================================
+
+// GLExportLayoutColumn is one column of the layout. In requests the position is
+// the index in the list (position is ignored); in responses it is 1..13.
+message GLExportLayoutColumn {
+  int32 position = 1; // 1..13; ignored in UpdateGLExportLayoutRequest.
+  string field_key = 2 [(buf.validate.field).string = {
+    in: [
+      "no",
+      "yymm",
+      "dept",
+      "status",
+      "level",
+      "cost",
+      "main",
+      "sub",
+      "drcr",
+      "desc",
+      "fc",
+      "rate",
+      "lc"
+    ]
+  }];
+  string header = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 60
+  }];
+}
+
+// GetGLExportLayoutRequest reads the layout of a journal type (only GAJI is
+// used today).
+message GetGLExportLayoutRequest {
+  string journal_type = 1 [(buf.validate.field).string = {
+    in: ["GAJI"]
+  }];
+}
+
+// GetGLExportLayoutResponse returns the 13 columns in position order.
+message GetGLExportLayoutResponse {
+  common.v1.BaseResponse base = 1;
+  repeated GLExportLayoutColumn data = 2;
+}
+
+// UpdateGLExportLayoutRequest replaces the whole layout of a journal type in one
+// transaction. columns must hold exactly the 13 field keys, each once, in the
+// wanted order (violations are INVALID_ARGUMENT).
+message UpdateGLExportLayoutRequest {
+  string journal_type = 1 [(buf.validate.field).string = {
+    in: ["GAJI"]
+  }];
+  repeated GLExportLayoutColumn columns = 2 [(buf.validate.field).repeated = {
+    min_items: 13
+    max_items: 13
+  }];
+}
+
+// UpdateGLExportLayoutResponse returns the layout after the change.
+message UpdateGLExportLayoutResponse {
+  common.v1.BaseResponse base = 1;
+  repeated GLExportLayoutColumn data = 2;
+}
