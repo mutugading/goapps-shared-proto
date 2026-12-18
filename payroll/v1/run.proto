@@ -85,7 +85,7 @@ message Period {
   string division = 2;
   string date_from = 3; // YYYY-MM-DD
   string date_to = 4; // YYYY-MM-DD
-  // OPEN | APPROVED | CLOSED.
+  // OPEN | DRAFT | APPROVED | CLOSED.
   string status = 5;
   int64 active_run_id = 6; // 0 = none.
   string approved_by = 7;
