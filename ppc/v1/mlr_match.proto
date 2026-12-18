@@ -1,0 +1,122 @@
+syntax = "proto3";
+
+package ppc.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+
+// =============================================================================
+// MLR match (PL008, PLD-03) — legacy MLR entries that run on a machine
+// (status 5) and the plan item each one is linked to. PPC reviews the matcher
+// result and corrects it by pinning an entry to a plan item by hand.
+// =============================================================================
+
+// MlrEntry is one MLR entry in the matcher's scope, with its match result.
+message MlrEntry {
+  string sys_id = 1; // PTME_SYS_ID
+  string trans_no = 2;
+  string area = 3; // TXT / SPG
+  string date = 4; // YYYY-MM-DD
+  string machine_no = 5;
+  string lot_no = 6;
+  string so_no = 7; // contract no
+  string item_code = 8;
+  string shade_code = 9;
+  string item_desc = 10;
+  string qty = 11; // decimal-as-string (kg)
+  string mlr_status = 12; // PTME_STATUS, "5" = running on the machine
+  string sys_id_ref = 13; // continuation of this MLR entry
+  // MATCHED / UNMATCHED / AMBIGUOUS / PINNED; empty = not evaluated yet.
+  string match_status = 14;
+  string match_rule = 15; // R1 / R2 / R3, only when MATCHED
+  string match_reason = 16; // NO_PRODUCT / NO_DEMAND / DEMAND_NO_PLAN / NO_PLAN, only when UNMATCHED
+  optional int64 plan_item_id = 17;
+  string plan_item_type = 18; // FG_DELIVERY / INTERMEDIATE / MTS
+  string plan_item_status = 19;
+  string plan_item_month = 20; // YYYY-MM
+  string matched_at = 21; // ISO-8601, last matcher or pin write
+  string pinned_at = 22; // ISO-8601, only when PINNED
+  int64 pinned_by = 23; // user id, only when PINNED
+}
+
+// MlrMatchSummary counts the entries of a list filter by match status. It
+// ignores the match_status filter itself so the tab counts stay stable.
+message MlrMatchSummary {
+  int64 matched = 1;
+  int64 unmatched = 2;
+  int64 ambiguous = 3;
+  int64 pinned = 4;
+  int64 not_evaluated = 5;
+}
+
+// ListMlrEntries lists MLR entries (status 5, plus PINNED ones) newest first.
+message ListMlrEntriesRequest {
+  int32 page = 1 [(buf.validate.field).int32.gte = 1];
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  string match_status = 3 [(buf.validate.field).string = {
+    in: [
+      "",
+      "MATCHED",
+      "UNMATCHED",
+      "AMBIGUOUS",
+      "PINNED"
+    ]
+  }];
+  string match_reason = 4 [(buf.validate.field).string = {
+    in: [
+      "",
+      "NO_PRODUCT",
+      "NO_DEMAND",
+      "DEMAND_NO_PLAN",
+      "NO_PLAN"
+    ]
+  }];
+  string area = 5 [(buf.validate.field).string = {
+    in: [
+      "",
+      "TXT",
+      "SPG"
+    ]
+  }];
+  string month = 6 [(buf.validate.field).string = {pattern: "^(\\d{4}-(0[1-9]|1[0-2]))?$"}]; // YYYY-MM of the MLR date
+  string search = 7 [(buf.validate.field).string.max_len = 100]; // trans no, SO, item, lot or machine
+  optional int64 plan_item_id = 8 [(buf.validate.field).int64.gt = 0];
+}
+
+message ListMlrEntriesResponse {
+  common.v1.BaseResponse base = 1;
+  repeated MlrEntry data = 2;
+  common.v1.PaginationResponse pagination = 3;
+  MlrMatchSummary summary = 4;
+}
+
+// PinMlrEntry links an MLR entry to a plan item by hand. The matcher never
+// overwrites a pinned entry until it is unpinned.
+message PinMlrEntryRequest {
+  string sys_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+  }];
+  int64 plan_item_id = 2 [(buf.validate.field).int64.gt = 0];
+}
+
+message PinMlrEntryResponse {
+  common.v1.BaseResponse base = 1;
+  MlrEntry data = 2;
+}
+
+// UnpinMlrEntry drops a manual link and lets the matcher evaluate the entry again.
+message UnpinMlrEntryRequest {
+  string sys_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+  }];
+}
+
+message UnpinMlrEntryResponse {
+  common.v1.BaseResponse base = 1;
+  MlrEntry data = 2;
+}

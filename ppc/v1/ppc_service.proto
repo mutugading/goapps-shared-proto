@@ -9,6 +9,7 @@ import "ppc/v1/daily_performance.proto";
 import "ppc/v1/dashboard.proto";
 import "ppc/v1/demand.proto";
 import "ppc/v1/master.proto";
+import "ppc/v1/mlr_match.proto";
 import "ppc/v1/packing.proto";
 import "ppc/v1/plan_item.proto";
 import "ppc/v1/work_order.proto";
@@ -783,5 +784,22 @@ service PPCService {
   // ListPpcShifts lists shifts.
   rpc ListPpcShifts(ListPpcShiftsRequest) returns (ListPpcShiftsResponse) {
     option (google.api.http) = {get: "/api/v1/ppc/shifts"};
+  }
+
+  // ── MLR match (PL008) ──────────────────────────────────────────────────────
+  // ListMlrEntries lists MLR entries with their plan item match result.
+  rpc ListMlrEntries(ListMlrEntriesRequest) returns (ListMlrEntriesResponse) {
+    option (google.api.http) = {get: "/api/v1/ppc/mlr-entries"};
+  }
+  // PinMlrEntry links an MLR entry to a plan item by hand.
+  rpc PinMlrEntry(PinMlrEntryRequest) returns (PinMlrEntryResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/ppc/mlr-entries/{sys_id}/pin"
+      body: "*"
+    };
+  }
+  // UnpinMlrEntry removes a manual link; the matcher evaluates the entry again.
+  rpc UnpinMlrEntry(UnpinMlrEntryRequest) returns (UnpinMlrEntryResponse) {
+    option (google.api.http) = {post: "/api/v1/ppc/mlr-entries/{sys_id}/unpin"};
   }
 }
