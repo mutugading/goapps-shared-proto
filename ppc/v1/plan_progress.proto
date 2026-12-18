@@ -1,0 +1,92 @@
+syntax = "proto3";
+
+package ppc.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+
+// =============================================================================
+// Plan progress (PL009, PLD-04) — actual vs target of plan items and demands
+// while work orders still live in the legacy MLR. Everything is derived at
+// read time from the MLR actuals; nothing here is written back to pd_status.
+// Decimals are decimal-as-string (kg).
+// =============================================================================
+
+// PlanItemProgress is the actual-vs-target position of one plan item plus the
+// MLR currently feeding it.
+message PlanItemProgress {
+  int64 plan_item_id = 1;
+  string qty_target = 2;
+  string qty_actual = 3;
+  string qty_remaining = 4; // target - actual, clamped at zero
+  // NOT_STARTED / PARTIAL / FULFILLED (derived, not stored).
+  string status = 5;
+  // Machine and lot of the latest running (status 5) MLR linked to the item;
+  // empty when none is running.
+  string running_machine_no = 6;
+  string running_lot_no = 7;
+}
+
+// DemandProgress is the actual-vs-original position of one demand, summed over
+// its FG_DELIVERY plan items.
+message DemandProgress {
+  int64 demand_id = 1;
+  string qty_target = 2;
+  string qty_actual = 3;
+  string qty_remaining = 4;
+  string status = 5; // NOT_STARTED / PARTIAL / FULFILLED
+}
+
+// UnallocatedActual counts MLR actuals that reached no plan item, per reason.
+message UnallocatedActual {
+  // NO_MLR / MLR_UNMATCHED / MLR_AMBIGUOUS / MLR_PENDING
+  string reason = 1;
+  int64 rows = 2;
+  string qty_bobbin = 3;
+}
+
+// GetPlanItemProgress returns progress for the given plan items; unknown ids
+// are omitted.
+message GetPlanItemProgressRequest {
+  repeated int64 plan_item_ids = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 500
+    items: {
+      int64: {gt: 0}
+    }
+  }];
+}
+
+message GetPlanItemProgressResponse {
+  common.v1.BaseResponse base = 1;
+  repeated PlanItemProgress data = 2;
+}
+
+// GetDemandProgress returns progress for the given demands; unknown ids are
+// omitted.
+message GetDemandProgressRequest {
+  repeated int64 demand_ids = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 500
+    items: {
+      int64: {gt: 0}
+    }
+  }];
+}
+
+message GetDemandProgressResponse {
+  common.v1.BaseResponse base = 1;
+  repeated DemandProgress data = 2;
+}
+
+// GetUnallocatedActuals summarizes MLR actuals dated in [from_date, to_date]
+// that reached no plan item, so unmatched lots stay visible.
+message GetUnallocatedActualsRequest {
+  string from_date = 1 [(buf.validate.field).string = {pattern: "^\\d{4}-\\d{2}-\\d{2}$"}]; // YYYY-MM-DD
+  string to_date = 2 [(buf.validate.field).string = {pattern: "^\\d{4}-\\d{2}-\\d{2}$"}]; // YYYY-MM-DD
+}
+
+message GetUnallocatedActualsResponse {
+  common.v1.BaseResponse base = 1;
+  repeated UnallocatedActual data = 2;
+}
