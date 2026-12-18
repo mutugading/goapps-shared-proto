@@ -107,4 +107,15 @@ message ExportReportResponse {
   // Employees with detail lines but no head row (no attendance recap) left out of the file (D-70). A count only,
   // kept apart from skipped_count, which means something else per kind.
   int32 skipped_no_head_count = 6;
+  // BANK only: the employees counted in skipped_count, ordered by NIK, with the pre-check reasons (D-117). Never
+  // carries an account number, account name, or amount. Empty for the other kinds.
+  repeated BankRejectedEmployee bank_rejected = 7;
+}
+
+// BankRejectedEmployee is one employee left out of the bank file by the pre-check (D-117).
+message BankRejectedEmployee {
+  string nik = 1;
+  string name = 2;
+  // Reasons joined by "; ", e.g. "rekening kosong; bank bukan MANDIRI".
+  string reason = 3;
 }
