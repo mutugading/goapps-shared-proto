@@ -6,6 +6,7 @@ import "google/api/annotations.proto";
 import "payroll/v1/addition.proto";
 import "payroll/v1/attendance.proto";
 import "payroll/v1/audit.proto";
+import "payroll/v1/calendar.proto";
 import "payroll/v1/component.proto";
 import "payroll/v1/distribution.proto";
 import "payroll/v1/employee_component.proto";
@@ -349,5 +350,31 @@ service PayrollService {
   }
   rpc GetEmployeeSyncRun(GetEmployeeSyncRunRequest) returns (GetEmployeeSyncRunResponse) {
     option (google.api.http) = {get: "/api/v1/payroll/employee-sync-runs/{id}"};
+  }
+
+  // ---------------------------------------------------------------------------
+  // Company holiday calendar + system work days (D-116, T207): read payroll.master.company.view, write
+  // payroll.master.company.update
+  // ---------------------------------------------------------------------------
+  rpc ListHolidays(ListHolidaysRequest) returns (ListHolidaysResponse) {
+    option (google.api.http) = {get: "/api/v1/payroll/calendar/holidays"};
+  }
+  rpc CreateHoliday(CreateHolidayRequest) returns (CreateHolidayResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/payroll/calendar/holidays"
+      body: "*"
+    };
+  }
+  rpc UpdateHoliday(UpdateHolidayRequest) returns (UpdateHolidayResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/payroll/calendar/holidays/{id}"
+      body: "*"
+    };
+  }
+  rpc DeleteHoliday(DeleteHolidayRequest) returns (DeleteHolidayResponse) {
+    option (google.api.http) = {delete: "/api/v1/payroll/calendar/holidays/{id}"};
+  }
+  rpc GetWorkdays(GetWorkdaysRequest) returns (GetWorkdaysResponse) {
+    option (google.api.http) = {get: "/api/v1/payroll/calendar/workdays"};
   }
 }

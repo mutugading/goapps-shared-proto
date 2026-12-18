@@ -1,0 +1,146 @@
+syntax = "proto3";
+
+package payroll.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+
+// =============================================================================
+// Company holiday calendar and system work days (D-116 (1)(2), T207). One
+// calendar per company (pyr_holiday, unique company + date), shared by every
+// division of that company. Reads need payroll.master.company.view, writes need
+// payroll.master.company.update (no IAM migration). Dates are YYYY-MM-DD.
+//
+// Writes are direct and audited (one before/after audit row per effective
+// mutation). A create, update or delete that touches a date inside a period of
+// the company that is APPROVED or CLOSED is refused with PERIOD_CLOSED, so a
+// finished run stays reproducible. A date that already exists in the company
+// is CONFLICT.
+// =============================================================================
+
+// Holiday is one pyr_holiday row.
+message Holiday {
+  int64 id = 1;
+  int32 company_id = 2;
+  string date = 3; // YYYY-MM-DD.
+  string descr = 4;
+  string status = 5; // Always HOLIDAY.
+  int32 year = 6; // Calendar year of date.
+}
+
+// ListHolidaysRequest lists the holidays of one company whose date is in the
+// given year, ascending by date (no paging: a calendar year is small).
+message ListHolidaysRequest {
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  int32 year = 2 [(buf.validate.field).int32 = {
+    gte: 1900
+    lte: 9999
+  }];
+}
+
+message ListHolidaysResponse {
+  common.v1.BaseResponse base = 1;
+  repeated Holiday data = 2;
+}
+
+// CreateHolidayRequest adds a holiday. status is empty or HOLIDAY (the only
+// value the legacy calendar ever held); empty is stored as HOLIDAY.
+message CreateHolidayRequest {
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  string date = 2 [(buf.validate.field).string.pattern = "^\\d{4}-\\d{2}-\\d{2}$"];
+  string descr = 3 [(buf.validate.field).string.max_len = 100];
+  string status = 4 [(buf.validate.field).string = {
+    in: [
+      "",
+      "HOLIDAY"
+    ]
+  }];
+}
+
+message CreateHolidayResponse {
+  common.v1.BaseResponse base = 1;
+  Holiday data = 2;
+}
+
+// UpdateHolidayRequest replaces date, descr and status of the holiday id. Any
+// change, including descr or status alone, is refused with PERIOD_CLOSED when
+// the old or the new date lies in a period of the company that is APPROVED or
+// CLOSED. An identical request is a no-op.
+message UpdateHolidayRequest {
+  int64 id = 1 [(buf.validate.field).int64.gt = 0];
+  string date = 2 [(buf.validate.field).string.pattern = "^\\d{4}-\\d{2}-\\d{2}$"];
+  string descr = 3 [(buf.validate.field).string.max_len = 100];
+  string status = 4 [(buf.validate.field).string = {
+    in: [
+      "",
+      "HOLIDAY"
+    ]
+  }];
+}
+
+message UpdateHolidayResponse {
+  common.v1.BaseResponse base = 1;
+  Holiday data = 2;
+}
+
+// DeleteHolidayRequest physically deletes the holiday id; the response carries
+// the deleted row.
+message DeleteHolidayRequest {
+  int64 id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+message DeleteHolidayResponse {
+  common.v1.BaseResponse base = 1;
+  Holiday data = 2;
+}
+
+// GetWorkdaysRequest previews the work days a run of (company, yymm, division)
+// would use. Needs scope on company:division.
+message GetWorkdaysRequest {
+  int32 company_id = 1 [(buf.validate.field).int32 = {
+    gt: 0
+    lte: 32767
+  }];
+  int32 yymm = 2 [(buf.validate.field).int32 = {
+    gte: 190001
+    lte: 999912
+  }];
+  string division = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+  }];
+}
+
+// Workdays is the preview. The period is the pyr_period row when there is one,
+// otherwise the 26th of the previous month to the 25th. system_workdays is
+// always the system count of that period (days minus Sundays minus company
+// holidays, a holiday on a Sunday counted once). workdays and source are what a
+// run uses today (D-116 (3)):
+//   ATTD_DAYS = a pyr_attd_days row exists and wins (workdays = its value);
+//   CALENDAR  = the system count (workdays = system_workdays);
+//   NULL      = rule v1 outside JAKARTA without a row: the run gets no work
+//               days (workdays = 0, has_workdays = false).
+message Workdays {
+  int32 company_id = 1;
+  int32 yymm = 2;
+  string division = 3;
+  string date_from = 4; // YYYY-MM-DD.
+  string date_to = 5; // YYYY-MM-DD.
+  int32 system_workdays = 6;
+  int32 workdays = 7;
+  bool has_workdays = 8;
+  string source = 9; // ATTD_DAYS | CALENDAR | NULL.
+  int32 attd_days = 10; // Value of the pyr_attd_days row; 0 when there is none.
+  repeated string holiday_dates = 11; // Company holidays inside the period, ascending.
+}
+
+message GetWorkdaysResponse {
+  common.v1.BaseResponse base = 1;
+  Workdays data = 2;
+}
