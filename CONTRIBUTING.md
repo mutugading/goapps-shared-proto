@@ -285,6 +285,15 @@ message UOM {
 | **Formatted** | `buf format -w` applied |
 | **Documented** | Comments on new messages/fields |
 
+### Pairing with backend/frontend PRs
+
+The `Generate Diff Check` jobs regenerate Go/TS code and diff it against the
+paired repo. On a PR, CI looks for an open PR in `goapps-backend` /
+`goapps-frontend` from the **same branch name and same fork owner** and diffs
+against that branch; otherwise it falls back to `main` (red until BE/FE merge).
+So: push a branch with the same name to both repos and open PRs there. On push
+to `main` these jobs are non-blocking.
+
 ### PR Template
 
 The repository uses an automatic PR template with:
