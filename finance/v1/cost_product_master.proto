@@ -42,6 +42,12 @@ message CostProductMaster {
   string erp_ms_batch_item = 25;
   string erp_item_type = 26;
   string erp_prd_per_day = 27; // decimal string
+  // Per-product RM ratio mode: "" = follow product type, INPUT or DENIER (migration 000579).
+  string rm_ratio_mode_override = 28;
+  // COALESCE(product override, product type mode); read-only.
+  string effective_rm_ratio_mode = 29;
+  // Fixed-cost floor per kg (migration 000615): unset = auto (machine default), 0 = off, > 0 = floor.
+  optional double fixcost_min_threshold = 30;
 }
 
 // =============================================================================
@@ -70,6 +76,8 @@ message CreateCostProductMasterRequest {
   string erp_ms_batch_item = 11 [(buf.validate.field).string.max_len = 12];
   string erp_item_type = 12 [(buf.validate.field).string.max_len = 20];
   string erp_prd_per_day = 13 [(buf.validate.field).string.pattern = "^([0-9]{1,12}(\\.[0-9]{1,6})?)?$"]; // decimal string
+  // ERP item code (optional; used for inline minimal POY creation). Empty = unset.
+  string erp_item_code = 14 [(buf.validate.field).string.max_len = 50];
 }
 
 message CreateCostProductMasterResponse {
@@ -124,6 +132,19 @@ message UpdateCostProductMasterRequest {
   string erp_ms_batch_item = 11 [(buf.validate.field).string.max_len = 12];
   string erp_item_type = 12 [(buf.validate.field).string.max_len = 20];
   string erp_prd_per_day = 13 [(buf.validate.field).string.pattern = "^([0-9]{1,12}(\\.[0-9]{1,6})?)?$"]; // decimal string
+  // Per-product RM ratio mode override. Absent = unchanged; "" = clear (follow product type).
+  optional string rm_ratio_mode_override = 14 [(buf.validate.field).string = {
+    in: [
+      "",
+      "INPUT",
+      "DENIER"
+    ]
+  }];
+  // Fixed-cost floor per kg. Absent = unchanged; 0 = floor off; no reset-to-auto path.
+  optional double fixcost_min_threshold = 15 [(buf.validate.field).double = {
+    gte: 0
+    lte: 1
+  }];
 }
 
 message UpdateCostProductMasterResponse {
@@ -302,6 +323,115 @@ message DuplicateProductResponse {
   string new_product_code = 3;
 }
 
+// RMDenierOverride is a per-product denier override for one RM (product or group).
+message RMDenierOverride {
+  int64 id = 1;
+  int64 product_sys_id = 2;
+  // PRODUCT | GROUP.
+  string rm_type = 3;
+  int64 rm_product_sys_id = 4;
+  string rm_product_code = 5;
+  string rm_product_name = 6;
+  string rm_group_code = 7;
+  string rm_group_name = 8;
+  double denier = 9;
+  string reason = 10;
+  string created_at = 11;
+  string created_by = 12;
+  string updated_at = 13;
+  string updated_by = 14;
+}
+
+// DuplicateProductRef identifies a product sharing the same duplicate family.
+message DuplicateProductRef {
+  int64 product_sys_id = 1;
+  string product_code = 2;
+  string product_name = 3;
+}
+
+message ListRMDenierOverridesRequest {
+  int64 product_sys_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+message ListRMDenierOverridesResponse {
+  common.v1.BaseResponse base = 1;
+  repeated RMDenierOverride data = 2;
+  repeated DuplicateProductRef duplicate_products = 3;
+}
+
+// ListCostProductRmUsagesRequest lists parent products whose routing consumes the given product as RM.
+message ListCostProductRmUsagesRequest {
+  int64 product_sys_id = 1 [(buf.validate.field).int64.gt = 0];
+  string search = 2 [(buf.validate.field).string.max_len = 200]; // parent code/name/erp code
+  bool include_inactive = 3; // default: active parents only
+  common.v1.PaginationRequest pagination = 4;
+}
+
+// CostProductRmUsage is one parent product (and its routing) that uses the RM.
+message CostProductRmUsage {
+  int64 parent_product_sys_id = 1;
+  string parent_product_code = 2;
+  string parent_product_name = 3;
+  string parent_product_type_code = 4;
+  string parent_product_type_name = 5;
+  string parent_shade_code = 6;
+  string parent_erp_item_code = 7;
+  bool parent_is_active = 8;
+  double ratio = 9; // summed route RM ratio within the parent's own routing
+  int64 route_head_id = 10;
+  string routing_status = 11;
+  int32 routing_version = 12;
+}
+
+message ListCostProductRmUsagesResponse {
+  common.v1.BaseResponse base = 1;
+  repeated CostProductRmUsage data = 2;
+  common.v1.PaginationResponse pagination = 3;
+}
+
+message UpsertRMDenierOverrideRequest {
+  int64 product_sys_id = 1 [(buf.validate.field).int64.gt = 0];
+  string rm_type = 2 [(buf.validate.field).string = {
+    in: [
+      "PRODUCT",
+      "GROUP"
+    ]
+  }];
+  int64 rm_product_sys_id = 3 [(buf.validate.field).int64.gte = 0];
+  string rm_group_code = 4 [(buf.validate.field).string.max_len = 30];
+  double denier = 5 [(buf.validate.field).double.gt = 0];
+  string reason = 6 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 500
+  }];
+  bool apply_to_duplicates = 7;
+}
+
+message UpsertRMDenierOverrideResponse {
+  common.v1.BaseResponse base = 1;
+  RMDenierOverride data = 2;
+  repeated int64 applied_product_sys_ids = 3;
+}
+
+message DeleteRMDenierOverrideRequest {
+  int64 product_sys_id = 1 [(buf.validate.field).int64.gt = 0];
+  string rm_type = 2 [(buf.validate.field).string = {
+    in: [
+      "PRODUCT",
+      "GROUP"
+    ]
+  }];
+  int64 rm_product_sys_id = 3 [(buf.validate.field).int64.gte = 0];
+  string rm_group_code = 4 [(buf.validate.field).string.max_len = 30];
+  bool apply_to_duplicates = 5;
+}
+
+message DeleteRMDenierOverrideResponse {
+  common.v1.BaseResponse base = 1;
+  int32 deleted_count = 2;
+  repeated int64 applied_product_sys_ids = 3;
+}
+
 service CostProductMasterService {
   rpc CreateCostProductMaster(CreateCostProductMasterRequest) returns (CreateCostProductMasterResponse) {
     option (google.api.http) = {
@@ -361,4 +491,186 @@ service CostProductMasterService {
       body: "*"
     };
   }
+
+  rpc ListRMDenierOverrides(ListRMDenierOverridesRequest) returns (ListRMDenierOverridesResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/cost-product-master/{product_sys_id}/rm-denier-overrides"};
+  }
+
+  // ListCostProductRmUsages lists parent products that use this product as a raw material.
+  rpc ListCostProductRmUsages(ListCostProductRmUsagesRequest) returns (ListCostProductRmUsagesResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/cost-product-master/{product_sys_id}/rm-usages"};
+  }
+
+  rpc UpsertRMDenierOverride(UpsertRMDenierOverrideRequest) returns (UpsertRMDenierOverrideResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/cost-product-master/{product_sys_id}/rm-denier-overrides"
+      body: "*"
+    };
+  }
+
+  rpc DeleteRMDenierOverride(DeleteRMDenierOverrideRequest) returns (DeleteRMDenierOverrideResponse) {
+    option (google.api.http) = {delete: "/api/v1/finance/cost-product-master/{product_sys_id}/rm-denier-overrides"};
+  }
+
+  // GetCostProductMbLink resolves the MB spin link for a product (FG_MATCH | SHADE_ONLY | SUPERBA | NONE).
+  rpc GetCostProductMbLink(GetCostProductMbLinkRequest) returns (GetCostProductMbLinkResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/cost-product-master/{product_sys_id}/mb-link"};
+  }
+
+  // RelinkCostProductMb forces MB autofill (re-link) for a product.
+  rpc RelinkCostProductMb(RelinkCostProductMbRequest) returns (RelinkCostProductMbResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/cost-product-master/{product_sys_id}/mb-relink"
+      body: "*"
+    };
+  }
+
+  // PreviewProductEtlFromOracle previews products to import from Oracle legacy.
+  rpc PreviewProductEtlFromOracle(PreviewProductEtlFromOracleRequest) returns (PreviewProductEtlFromOracleResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/cost-product-master/etl/preview"
+      body: "*"
+    };
+  }
+
+  // ApplyProductEtlFromOracle inserts the selected rows of a previous preview run.
+  rpc ApplyProductEtlFromOracle(ApplyProductEtlFromOracleRequest) returns (ApplyProductEtlFromOracleResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/cost-product-master/etl/apply"
+      body: "*"
+    };
+  }
+}
+
+// =============================================================================
+// MB link + Oracle product ETL (mb-spin-fg-poy-link).
+// =============================================================================
+
+// CostProductMbLink describes how a product resolves to an MB spin.
+message CostProductMbLink {
+  // FG_MATCH | SHADE_ONLY | SUPERBA | NONE.
+  string link_source = 1;
+  // Resolved spin UUID.
+  string spin_id = 2;
+  // Resolved spin code.
+  string spin_code = 3;
+  // Resolved spin shade code.
+  string spin_shade_code = 4;
+  // FG product id (0 = none).
+  int64 fg_product_id = 5;
+  // FG product code.
+  string fg_product_code = 6;
+  // Candidate POY product ids when ambiguous.
+  repeated int64 candidate_poy_product_ids = 7;
+  // Human-readable reason.
+  string reason = 8;
+  // Current MB_SP_CODE param text value.
+  string current_param_value = 9;
+  // True when current_param_value matches the resolved spin.
+  bool param_matches = 10;
+}
+
+message GetCostProductMbLinkRequest {
+  int64 product_sys_id = 1 [(buf.validate.field).int64.gte = 1];
+}
+
+message GetCostProductMbLinkResponse {
+  common.v1.BaseResponse base = 1;
+  CostProductMbLink data = 2;
+}
+
+message RelinkCostProductMbRequest {
+  int64 product_sys_id = 1 [(buf.validate.field).int64.gte = 1];
+}
+
+message RelinkCostProductMbResponse {
+  common.v1.BaseResponse base = 1;
+  CostProductMbLink data = 2;
+}
+
+message PreviewProductEtlFromOracleRequest {
+  // Start date YYYY-MM-DD.
+  string from_date = 1 [(buf.validate.field).string.pattern = "^\\d{4}-\\d{2}-\\d{2}$"];
+  // Free-text search (max 200 chars).
+  string search = 2 [(buf.validate.field).string.max_len = 200];
+  // Include rows that already exist.
+  bool include_existing = 3;
+}
+
+// ProductEtlRow is one preview row.
+message ProductEtlRow {
+  // "<item>|<shade>".
+  string row_key = 1;
+  string merge_item_orion = 2;
+  string item_name = 3;
+  string shade_code = 4;
+  string shade_name = 5;
+  string type_code = 6;
+  // EXISTS | EXISTS_MULTI | NEW_SHADE | NEW_ITEM | POSSIBLE_DUPLICATE | INVALID_TYPE.
+  string status = 7;
+  // Whether the row can be applied.
+  bool selectable = 8;
+  repeated int64 matched_product_ids = 9;
+  string denier = 10;
+  string filament = 11;
+  string note = 12;
+}
+
+// ProductEtlCounts holds per-status counts.
+message ProductEtlCounts {
+  int32 exists = 1;
+  int32 exists_multi = 2;
+  int32 new_shade = 3;
+  int32 new_item = 4;
+  int32 possible_duplicate = 5;
+  int32 invalid_type = 6;
+  int32 total = 7;
+}
+
+message ProductEtlPreview {
+  // Run token (UUID) to pass to apply.
+  string run_id = 1;
+  string from_date = 2;
+  repeated ProductEtlRow rows = 3;
+  ProductEtlCounts counts = 4;
+  // Max rows accepted per apply call.
+  int32 apply_limit = 5;
+}
+
+message PreviewProductEtlFromOracleResponse {
+  common.v1.BaseResponse base = 1;
+  ProductEtlPreview data = 2;
+}
+
+message ApplyProductEtlFromOracleRequest {
+  // Run token returned by preview.
+  string preview_run_id = 1 [(buf.validate.field).string.uuid = true];
+  // Selected row keys.
+  repeated string row_keys = 2 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 500
+  }];
+}
+
+// ProductEtlApplyRow is the per-row apply result.
+message ProductEtlApplyRow {
+  string row_key = 1;
+  // INSERTED | SKIPPED | FAILED.
+  string result = 2;
+  int64 product_sys_id = 3;
+  string product_code = 4;
+  string message = 5;
+}
+
+message ProductEtlApplyResult {
+  string run_id = 1;
+  int32 inserted = 2;
+  int32 skipped = 3;
+  int32 failed = 4;
+  repeated ProductEtlApplyRow rows = 5;
+}
+
+message ApplyProductEtlFromOracleResponse {
+  common.v1.BaseResponse base = 1;
+  ProductEtlApplyResult data = 2;
 }
