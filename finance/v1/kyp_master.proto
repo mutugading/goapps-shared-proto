@@ -1,0 +1,613 @@
+syntax = "proto3";
+
+package finance.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+import "finance/v1/uom.proto";
+import "google/api/annotations.proto";
+
+// =============================================================================
+// KypMasterService — master data of the KYP (Know Your Product) module
+// (PRD F1, KD-01/KD-02): process types with an optional parameter template,
+// KYP classifications, and material types.
+//
+// Machines are NOT part of this service: KYP reuses MachineService
+// (finance/v1/yarn_master.proto, mst_machine).
+//
+// Entity messages carry a Kyp prefix because package finance.v1 is shared by
+// the whole finance service. ActiveFilter is reused from finance/v1/uom.proto.
+// Codes are upper-case, unique, and immutable after creation. Delete is a soft
+// delete (is_active = false); records already referenced by a KYP revision stay
+// readable. Permissions (finance.kyp.master.*) are enforced server-side.
+// =============================================================================
+
+// =============================================================================
+// ENTITIES
+// =============================================================================
+
+// KypParamTemplate is one parameter row of a process type template
+// (label + unit). It pre-fills the parameter rows of a KYP step.
+message KypParamTemplate {
+  // Parameter label (e.g. "PRIMARY TEMP").
+  string label = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  // Unit (e.g. "C", "m/min"). Empty = no unit.
+  string unit = 2 [(buf.validate.field).string.max_len = 30];
+  // Display order (ascending).
+  int32 sort_order = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 10000
+  }];
+}
+
+// KypProcessType is a process kind (PLY, TFO, CABLING, AUTOCLAVE, ...).
+message KypProcessType {
+  // Numeric primary key.
+  int64 process_type_id = 1;
+  // Unique upper-case code. Immutable after creation.
+  string code = 2;
+  // Display name.
+  string name = 3;
+  // Display order (ascending).
+  int32 sort_order = 4;
+  // Whether the type can be picked for new data.
+  bool is_active = 5;
+  // Parameter template (ordered by sort_order). Empty = no template.
+  repeated KypParamTemplate params = 6;
+  // Audit metadata.
+  common.v1.AuditInfo audit = 16;
+}
+
+// KypClassification is a KYP classification (DOPEDYED, SPACE DYED, ...).
+message KypClassification {
+  // Numeric primary key.
+  int64 classification_id = 1;
+  // Unique upper-case code. Immutable after creation.
+  string code = 2;
+  // Display name.
+  string name = 3;
+  // Display order (ascending).
+  int32 sort_order = 4;
+  // Whether the classification can be picked for new data.
+  bool is_active = 5;
+  // Audit metadata.
+  common.v1.AuditInfo audit = 16;
+}
+
+// KypMaterialType is a material kind (BASE POY, DTY, ATY, CATIONIC DTY, ...).
+// relevant_fields lists which KypMaterial attribute fields the editor shows.
+message KypMaterialType {
+  // Numeric primary key.
+  int64 material_type_id = 1;
+  // Unique upper-case code. Immutable after creation.
+  string code = 2;
+  // Display name; also the first part of the generated material name (KD-04).
+  string name = 3;
+  // Display order (ascending).
+  int32 sort_order = 4;
+  // Whether the type can be picked for new data.
+  bool is_active = 5;
+  // Relevant attribute fields. Allowed values: SUITABLE_LINE, DENIER, FILAMENT,
+  // LUSTER, CROSS_SECTION, SHADE_NAME, TRIAL_CODE, ITEM_CODE.
+  repeated string relevant_fields = 6;
+  // Audit metadata.
+  common.v1.AuditInfo audit = 16;
+}
+
+// =============================================================================
+// KypProcessType
+// =============================================================================
+
+// CreateKypProcessTypeRequest creates a process type (jenis proses).
+message CreateKypProcessTypeRequest {
+  // Unique code (upper-case, max 30 chars).
+  string code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+    pattern: "^[A-Z][A-Z0-9_ -]*$"
+  }];
+  // Display name (max 100 chars).
+  string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  // Display order (ascending).
+  int32 sort_order = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 10000
+  }];
+  // Parameter template rows (max 50).
+  repeated KypParamTemplate params = 4 [(buf.validate.field).repeated.max_items = 50];
+}
+
+// CreateKypProcessTypeResponse is the response for creating a process type (jenis proses).
+message CreateKypProcessTypeResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // The created record.
+  KypProcessType data = 2;
+}
+
+// GetKypProcessTypeRequest fetches one process type (jenis proses).
+message GetKypProcessTypeRequest {
+  // Numeric primary key.
+  int64 process_type_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// GetKypProcessTypeResponse is the response for fetching a process type (jenis proses).
+message GetKypProcessTypeResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // The record.
+  KypProcessType data = 2;
+}
+
+// ListKypProcessTypesRequest lists process type (jenis proses) records.
+message ListKypProcessTypesRequest {
+  // Page number (>= 1).
+  int32 page = 1 [(buf.validate.field).int32.gte = 1];
+  // Page size (1-100).
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // Search by code or name (max 100 chars).
+  string search = 3 [(buf.validate.field).string.max_len = 100];
+  // Filter by active status. UNSPECIFIED = all.
+  ActiveFilter active_filter = 4;
+  // Sort field.
+  string sort_by = 5 [(buf.validate.field).string = {
+    in: [
+      "",
+      "code",
+      "name",
+      "sort_order",
+      "created_at"
+    ]
+  }];
+  // Sort direction.
+  string sort_order = 6 [(buf.validate.field).string = {
+    in: [
+      "",
+      "asc",
+      "desc"
+    ]
+  }];
+}
+
+// ListKypProcessTypesResponse is the response for listing process type (jenis proses) records.
+message ListKypProcessTypesResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // Matching records.
+  repeated KypProcessType data = 2;
+  // Pagination metadata.
+  common.v1.PaginationResponse pagination = 3;
+}
+
+// UpdateKypProcessTypeRequest updates a process type (jenis proses). Code is immutable.
+message UpdateKypProcessTypeRequest {
+  // Numeric primary key.
+  int64 process_type_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Updated display name (max 100 chars).
+  optional string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  // Updated display order.
+  optional int32 sort_order = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 10000
+  }];
+  // Updated active flag.
+  optional bool is_active = 4;
+  // When true, params replaces the whole template (empty params = clear it).
+  // When false, params is ignored and the template is unchanged.
+  bool replace_params = 5;
+  // New template rows (max 50), used only when replace_params is true.
+  repeated KypParamTemplate params = 6 [(buf.validate.field).repeated.max_items = 50];
+}
+
+// UpdateKypProcessTypeResponse is the response for updating a process type (jenis proses).
+message UpdateKypProcessTypeResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // The updated record.
+  KypProcessType data = 2;
+}
+
+// DeleteKypProcessTypeRequest soft-deletes a process type (jenis proses) (is_active = false).
+message DeleteKypProcessTypeRequest {
+  // Numeric primary key.
+  int64 process_type_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// DeleteKypProcessTypeResponse is the response for deleting a process type (jenis proses).
+message DeleteKypProcessTypeResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+}
+
+// =============================================================================
+// KypClassification
+// =============================================================================
+
+// CreateKypClassificationRequest creates a KYP classification.
+message CreateKypClassificationRequest {
+  // Unique code (upper-case, max 30 chars).
+  string code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+    pattern: "^[A-Z][A-Z0-9_ -]*$"
+  }];
+  // Display name (max 100 chars).
+  string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  // Display order (ascending).
+  int32 sort_order = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 10000
+  }];
+}
+
+// CreateKypClassificationResponse is the response for creating a KYP classification.
+message CreateKypClassificationResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // The created record.
+  KypClassification data = 2;
+}
+
+// GetKypClassificationRequest fetches one KYP classification.
+message GetKypClassificationRequest {
+  // Numeric primary key.
+  int64 classification_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// GetKypClassificationResponse is the response for fetching a KYP classification.
+message GetKypClassificationResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // The record.
+  KypClassification data = 2;
+}
+
+// ListKypClassificationsRequest lists KYP classification records.
+message ListKypClassificationsRequest {
+  // Page number (>= 1).
+  int32 page = 1 [(buf.validate.field).int32.gte = 1];
+  // Page size (1-100).
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // Search by code or name (max 100 chars).
+  string search = 3 [(buf.validate.field).string.max_len = 100];
+  // Filter by active status. UNSPECIFIED = all.
+  ActiveFilter active_filter = 4;
+  // Sort field.
+  string sort_by = 5 [(buf.validate.field).string = {
+    in: [
+      "",
+      "code",
+      "name",
+      "sort_order",
+      "created_at"
+    ]
+  }];
+  // Sort direction.
+  string sort_order = 6 [(buf.validate.field).string = {
+    in: [
+      "",
+      "asc",
+      "desc"
+    ]
+  }];
+}
+
+// ListKypClassificationsResponse is the response for listing KYP classification records.
+message ListKypClassificationsResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // Matching records.
+  repeated KypClassification data = 2;
+  // Pagination metadata.
+  common.v1.PaginationResponse pagination = 3;
+}
+
+// UpdateKypClassificationRequest updates a KYP classification. Code is immutable.
+message UpdateKypClassificationRequest {
+  // Numeric primary key.
+  int64 classification_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Updated display name (max 100 chars).
+  optional string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  // Updated display order.
+  optional int32 sort_order = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 10000
+  }];
+  // Updated active flag.
+  optional bool is_active = 4;
+}
+
+// UpdateKypClassificationResponse is the response for updating a KYP classification.
+message UpdateKypClassificationResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // The updated record.
+  KypClassification data = 2;
+}
+
+// DeleteKypClassificationRequest soft-deletes a KYP classification (is_active = false).
+message DeleteKypClassificationRequest {
+  // Numeric primary key.
+  int64 classification_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// DeleteKypClassificationResponse is the response for deleting a KYP classification.
+message DeleteKypClassificationResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+}
+
+// =============================================================================
+// KypMaterialType
+// =============================================================================
+
+// CreateKypMaterialTypeRequest creates a material type (jenis material).
+message CreateKypMaterialTypeRequest {
+  // Unique code (upper-case, max 30 chars).
+  string code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+    pattern: "^[A-Z][A-Z0-9_ -]*$"
+  }];
+  // Display name (max 100 chars).
+  string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  // Display order (ascending).
+  int32 sort_order = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 10000
+  }];
+  // Relevant attribute fields (max 8, each one of the allowed values).
+  repeated string relevant_fields = 4 [(buf.validate.field).repeated = {
+    max_items: 8
+    unique: true
+    items: {
+      string: {
+        in: [
+          "SUITABLE_LINE",
+          "DENIER",
+          "FILAMENT",
+          "LUSTER",
+          "CROSS_SECTION",
+          "SHADE_NAME",
+          "TRIAL_CODE",
+          "ITEM_CODE"
+        ]
+      }
+    }
+  }];
+}
+
+// CreateKypMaterialTypeResponse is the response for creating a material type (jenis material).
+message CreateKypMaterialTypeResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // The created record.
+  KypMaterialType data = 2;
+}
+
+// GetKypMaterialTypeRequest fetches one material type (jenis material).
+message GetKypMaterialTypeRequest {
+  // Numeric primary key.
+  int64 material_type_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// GetKypMaterialTypeResponse is the response for fetching a material type (jenis material).
+message GetKypMaterialTypeResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // The record.
+  KypMaterialType data = 2;
+}
+
+// ListKypMaterialTypesRequest lists material type (jenis material) records.
+message ListKypMaterialTypesRequest {
+  // Page number (>= 1).
+  int32 page = 1 [(buf.validate.field).int32.gte = 1];
+  // Page size (1-100).
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // Search by code or name (max 100 chars).
+  string search = 3 [(buf.validate.field).string.max_len = 100];
+  // Filter by active status. UNSPECIFIED = all.
+  ActiveFilter active_filter = 4;
+  // Sort field.
+  string sort_by = 5 [(buf.validate.field).string = {
+    in: [
+      "",
+      "code",
+      "name",
+      "sort_order",
+      "created_at"
+    ]
+  }];
+  // Sort direction.
+  string sort_order = 6 [(buf.validate.field).string = {
+    in: [
+      "",
+      "asc",
+      "desc"
+    ]
+  }];
+}
+
+// ListKypMaterialTypesResponse is the response for listing material type (jenis material) records.
+message ListKypMaterialTypesResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // Matching records.
+  repeated KypMaterialType data = 2;
+  // Pagination metadata.
+  common.v1.PaginationResponse pagination = 3;
+}
+
+// UpdateKypMaterialTypeRequest updates a material type (jenis material). Code is immutable.
+message UpdateKypMaterialTypeRequest {
+  // Numeric primary key.
+  int64 material_type_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Updated display name (max 100 chars).
+  optional string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  // Updated display order.
+  optional int32 sort_order = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 10000
+  }];
+  // Updated active flag.
+  optional bool is_active = 4;
+  // When true, relevant_fields replaces the current list (empty = clear it).
+  // When false, relevant_fields is ignored.
+  bool replace_relevant_fields = 5;
+  // New relevant attribute fields, used only when replace_relevant_fields is true.
+  repeated string relevant_fields = 6 [(buf.validate.field).repeated = {
+    max_items: 8
+    unique: true
+    items: {
+      string: {
+        in: [
+          "SUITABLE_LINE",
+          "DENIER",
+          "FILAMENT",
+          "LUSTER",
+          "CROSS_SECTION",
+          "SHADE_NAME",
+          "TRIAL_CODE",
+          "ITEM_CODE"
+        ]
+      }
+    }
+  }];
+}
+
+// UpdateKypMaterialTypeResponse is the response for updating a material type (jenis material).
+message UpdateKypMaterialTypeResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // The updated record.
+  KypMaterialType data = 2;
+}
+
+// DeleteKypMaterialTypeRequest soft-deletes a material type (jenis material) (is_active = false).
+message DeleteKypMaterialTypeRequest {
+  // Numeric primary key.
+  int64 material_type_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// DeleteKypMaterialTypeResponse is the response for deleting a material type (jenis material).
+message DeleteKypMaterialTypeResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+}
+
+// =============================================================================
+// SERVICE
+// =============================================================================
+
+// KypMasterService manages the KYP master data.
+service KypMasterService {
+  // CreateKypProcessType creates a record.
+  rpc CreateKypProcessType(CreateKypProcessTypeRequest) returns (CreateKypProcessTypeResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/kyp-process-types"
+      body: "*"
+    };
+  }
+  // GetKypProcessType retrieves a record by ID.
+  rpc GetKypProcessType(GetKypProcessTypeRequest) returns (GetKypProcessTypeResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/kyp-process-types/{process_type_id}"};
+  }
+  // ListKypProcessTypes lists records with search, filter, and pagination.
+  rpc ListKypProcessTypes(ListKypProcessTypesRequest) returns (ListKypProcessTypesResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/kyp-process-types"};
+  }
+  // UpdateKypProcessType updates a record.
+  rpc UpdateKypProcessType(UpdateKypProcessTypeRequest) returns (UpdateKypProcessTypeResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/finance/kyp-process-types/{process_type_id}"
+      body: "*"
+    };
+  }
+  // DeleteKypProcessType soft-deletes a record.
+  rpc DeleteKypProcessType(DeleteKypProcessTypeRequest) returns (DeleteKypProcessTypeResponse) {
+    option (google.api.http) = {delete: "/api/v1/finance/kyp-process-types/{process_type_id}"};
+  }
+  // CreateKypClassification creates a record.
+  rpc CreateKypClassification(CreateKypClassificationRequest) returns (CreateKypClassificationResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/kyp-classifications"
+      body: "*"
+    };
+  }
+  // GetKypClassification retrieves a record by ID.
+  rpc GetKypClassification(GetKypClassificationRequest) returns (GetKypClassificationResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/kyp-classifications/{classification_id}"};
+  }
+  // ListKypClassifications lists records with search, filter, and pagination.
+  rpc ListKypClassifications(ListKypClassificationsRequest) returns (ListKypClassificationsResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/kyp-classifications"};
+  }
+  // UpdateKypClassification updates a record.
+  rpc UpdateKypClassification(UpdateKypClassificationRequest) returns (UpdateKypClassificationResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/finance/kyp-classifications/{classification_id}"
+      body: "*"
+    };
+  }
+  // DeleteKypClassification soft-deletes a record.
+  rpc DeleteKypClassification(DeleteKypClassificationRequest) returns (DeleteKypClassificationResponse) {
+    option (google.api.http) = {delete: "/api/v1/finance/kyp-classifications/{classification_id}"};
+  }
+  // CreateKypMaterialType creates a record.
+  rpc CreateKypMaterialType(CreateKypMaterialTypeRequest) returns (CreateKypMaterialTypeResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/kyp-material-types"
+      body: "*"
+    };
+  }
+  // GetKypMaterialType retrieves a record by ID.
+  rpc GetKypMaterialType(GetKypMaterialTypeRequest) returns (GetKypMaterialTypeResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/kyp-material-types/{material_type_id}"};
+  }
+  // ListKypMaterialTypes lists records with search, filter, and pagination.
+  rpc ListKypMaterialTypes(ListKypMaterialTypesRequest) returns (ListKypMaterialTypesResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/kyp-material-types"};
+  }
+  // UpdateKypMaterialType updates a record.
+  rpc UpdateKypMaterialType(UpdateKypMaterialTypeRequest) returns (UpdateKypMaterialTypeResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/finance/kyp-material-types/{material_type_id}"
+      body: "*"
+    };
+  }
+  // DeleteKypMaterialType soft-deletes a record.
+  rpc DeleteKypMaterialType(DeleteKypMaterialTypeRequest) returns (DeleteKypMaterialTypeResponse) {
+    option (google.api.http) = {delete: "/api/v1/finance/kyp-material-types/{material_type_id}"};
+  }
+}

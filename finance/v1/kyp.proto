@@ -1,0 +1,747 @@
+syntax = "proto3";
+
+package finance.v1;
+
+import "buf/validate/validate.proto";
+import "common/v1/common.proto";
+import "google/api/annotations.proto";
+
+// =============================================================================
+// KypService — KYP (Know Your Product) documents (PRD F2-F3, KD-01..KD-04, KD-08).
+//
+// A KYP is a uniquely named document whose content lives in revisions
+// (DRAFT -> RELEASED -> SUPERSEDED, KD-03). A revision holds the header, the
+// materials, the process steps (with inputs, machines, parameters) and the
+// packing node. The flow chart is derived from this data by the frontend; node
+// positions are stored per revision (PRD F4.3).
+//
+// The graph is addressed by client-chosen keys, not database ids: a material is
+// identified by its ref_key and a step by its label, both unique within the
+// revision. A step input points at one of them (KypSourceType + source_ref).
+// Save replaces the whole content of a DRAFT revision in one transaction.
+//
+// Read messages (KypMaterial, KypStep, ...) and write messages (KypMaterialData,
+// KypStepData, ...) are separate so that every request field carries validation
+// and response-only fields cannot be sent by mistake.
+//
+// Write access is R&D only, read access is every finance role (PRD K9); the
+// permissions (finance.kyp.document.*) are enforced server-side, not in this
+// file. Master data lives in KypMasterService (kyp_master.proto); machines are
+// read through MachineService.
+// =============================================================================
+
+// =============================================================================
+// ENUMS
+// =============================================================================
+
+// KypRevisionStatus is the lifecycle state of a revision (KD-03).
+enum KypRevisionStatus {
+  // Default. In list filters it means "any status".
+  KYP_REVISION_STATUS_UNSPECIFIED = 0;
+  // Editable working copy. At most one per KYP.
+  KYP_REVISION_STATUS_DRAFT = 1;
+  // Released and immutable. The newest RELEASED revision is the current one.
+  KYP_REVISION_STATUS_RELEASED = 2;
+  // Replaced by a newer RELEASED revision. Immutable.
+  KYP_REVISION_STATUS_SUPERSEDED = 3;
+}
+
+// KypSourceType says what a step input points at.
+enum KypSourceType {
+  // Default. Invalid in write requests.
+  KYP_SOURCE_TYPE_UNSPECIFIED = 0;
+  // The input is a material of the same revision; source_ref is its ref_key.
+  KYP_SOURCE_TYPE_MATERIAL = 1;
+  // The input is the output of another step of the same revision; source_ref is its label.
+  KYP_SOURCE_TYPE_STEP = 2;
+}
+
+// KypInputPosition is the TOP/BOTTOM position of an input (cabling).
+enum KypInputPosition {
+  // No position (shown as "-").
+  KYP_INPUT_POSITION_UNSPECIFIED = 0;
+  // Top input.
+  KYP_INPUT_POSITION_TOP = 1;
+  // Bottom input.
+  KYP_INPUT_POSITION_BOTTOM = 2;
+}
+
+// KypTwistDirection is the twist direction of a step output (TPM "S" / "Z").
+enum KypTwistDirection {
+  // Not specified.
+  KYP_TWIST_DIRECTION_UNSPECIFIED = 0;
+  // S twist.
+  KYP_TWIST_DIRECTION_S = 1;
+  // Z twist.
+  KYP_TWIST_DIRECTION_Z = 2;
+}
+
+// =============================================================================
+// ENTITIES (read)
+// =============================================================================
+
+// Kyp is the KYP head plus a summary of its latest revision (list and detail).
+message Kyp {
+  // Numeric primary key of the KYP.
+  int64 kyp_id = 1;
+  // Unique KYP name (e.g. HELIOS-2). Distinct names are distinct KYPs (PRD K3).
+  string name = 2;
+  // Number of the newest revision.
+  int32 latest_rev_no = 3;
+  // Status of the newest revision.
+  KypRevisionStatus latest_status = 4;
+  // True when the KYP has a DRAFT revision.
+  bool has_draft = 5;
+  // Total number of revisions.
+  int32 revision_count = 6;
+  // Classification code of the newest revision.
+  string classification_code = 7;
+  // Classification name of the newest revision (read-time join).
+  string classification_name = 8;
+  // Customer code of the newest revision. Empty = free-text customer or none.
+  string customer_code = 9;
+  // Customer name of the newest revision (snapshot or typed).
+  string customer_name = 10;
+  // Product description of the newest revision.
+  string product_description = 11;
+  // Development date of the newest revision (YYYY-MM-DD, may be empty).
+  string development_date = 12;
+  // KYP this one was duplicated from. 0 = none.
+  int64 duplicated_from_kyp_id = 13;
+  // Name of the source KYP (read-time join, empty = none).
+  string duplicated_from_name = 14;
+  // Free-text note about the origin of a duplicate.
+  string duplicate_note = 15;
+  // Audit metadata of the KYP head.
+  common.v1.AuditInfo audit = 16;
+}
+
+// KypRevisionSummary is one row of the revision history of a KYP.
+message KypRevisionSummary {
+  // Numeric primary key of the revision.
+  int64 revision_id = 1;
+  // Revision number, starts at 0.
+  int32 rev_no = 2;
+  // Lifecycle state.
+  KypRevisionStatus status = 3;
+  // Release timestamp (ISO 8601). Empty while DRAFT.
+  string released_at = 4;
+  // User who released the revision. Empty while DRAFT.
+  string released_by = 5;
+  // Revision note.
+  string notes = 6;
+  // Audit metadata of the revision.
+  common.v1.AuditInfo audit = 16;
+}
+
+// KypHeader is the header block of a revision (PRD section 4).
+message KypHeader {
+  // Classification code from KypMasterService. Empty = none.
+  string classification_code = 1;
+  // Classification name (read-time join).
+  string classification_name = 2;
+  // Development date (YYYY-MM-DD). Empty = none.
+  string development_date = 3;
+  // Product description (e.g. TTM 5400 HELIOS-2).
+  string product_description = 4;
+  // Product description display, optional free text printed in the same place (PRD K7).
+  string product_desc_display = 5;
+  // SR.No, optional free text printed in the same place (PRD K7).
+  string sr_no = 6;
+  // Customer code from the finance customer master. Empty = free text or none (KD-08).
+  string customer_code = 7;
+  // Customer name: snapshot of the master name when customer_code is set, else typed text.
+  string customer_name = 8;
+}
+
+// KypMaterial is one raw material of a revision.
+message KypMaterial {
+  // Numeric primary key.
+  int64 material_id = 1;
+  // Key unique within the revision; step inputs refer to it.
+  string ref_key = 2;
+  // Raw material group number (RAW MATERIAL-1, -2, ...).
+  int32 group_no = 3;
+  // Material type code from KypMasterService (BASE POY, DTY, ATY, ...).
+  string material_type_code = 4;
+  // Material type name (read-time join).
+  string material_type_name = 5;
+  // Suitable line (BASE POY).
+  string suitable_line = 6;
+  // Denier. 0 = not set.
+  int32 denier = 7;
+  // Filament count. 0 = not set.
+  int32 filament = 8;
+  // Luster / type of tex.
+  string luster = 9;
+  // Shade name.
+  string shade_name = 10;
+  // Cross section.
+  string cross_section = 11;
+  // Trial code (e.g. SR 326).
+  string trial_code = 12;
+  // Item code (e.g. RMT000044).
+  string item_code = 13;
+  // Display order within the revision.
+  int32 sort_order = 14;
+  // Generated name "{type} {denier}/{filament} {luster} {shade}" (KD-04).
+  // Response-only: computed by the server, never stored, ignored on save.
+  string material_display_name = 15;
+  // Flow chart node X position.
+  double position_x = 21;
+  // Flow chart node Y position.
+  double position_y = 22;
+}
+
+// KypStepSource is one input of a step (KD-02 kyp_step_input).
+message KypStepSource {
+  // What the input points at.
+  KypSourceType source_type = 1;
+  // ref_key of the material or label of the step, depending on source_type.
+  string source_ref = 2;
+  // TOP/BOTTOM position (cabling).
+  KypInputPosition position = 3;
+  // Number of ends per creel (the "X3" of the flow chart, PRD K4). At least 1.
+  int32 ends = 4;
+  // Display order within the step.
+  int32 sort_order = 5;
+}
+
+// KypStepMachine is a machine used by a step.
+message KypStepMachine {
+  // Machine UUID (mst_machine.mc_id).
+  string machine_id = 1;
+  // Machine code (read-time join).
+  string machine_code = 2;
+  // Machine name (read-time join).
+  string machine_name = 3;
+}
+
+// KypStepParam is one parameter row of a step (KD-02 kyp_step_param).
+message KypStepParam {
+  // Parameter label (e.g. PRIMARY TEMP).
+  string label = 1;
+  // Value as text.
+  string value = 2;
+  // Unit.
+  string unit = 3;
+  // Display order within the step.
+  int32 sort_order = 4;
+}
+
+// KypStep is one process step of a revision.
+message KypStep {
+  // Numeric primary key.
+  int64 step_id = 1;
+  // Label unique within the revision (A, B, B1, ...). Other steps refer to it.
+  string label = 2;
+  // Process type code from KypMasterService.
+  string process_type_code = 3;
+  // Process type name (read-time join).
+  string process_type_name = 4;
+  // Display order within the revision (not necessarily alphabetical).
+  int32 sort_order = 5;
+  // Output specification text (e.g. TCY 3600/864-210 TPM "S").
+  string output_text = 6;
+  // Twist per metre as a decimal string. Empty = none.
+  string tpm = 7;
+  // Twist direction.
+  KypTwistDirection twist_direction = 8;
+  // Free-text note.
+  string notes = 9;
+  // Inputs (materials and/or other steps).
+  repeated KypStepSource inputs = 10;
+  // Machines used (optional).
+  repeated KypStepMachine machines = 11;
+  // Parameters (template rows plus extra rows).
+  repeated KypStepParam params = 12;
+  // Flow chart node X position.
+  double position_x = 21;
+  // Flow chart node Y position.
+  double position_y = 22;
+}
+
+// KypPacking is the final/packing node of a revision.
+message KypPacking {
+  // Final description (e.g. FINAL: TTS 1500 LIZA).
+  string final_description = 1;
+  // Packing weight in kg as a decimal string. Empty = none.
+  string packing_weight_kg = 2;
+  // Flow chart node X position.
+  double position_x = 21;
+  // Flow chart node Y position.
+  double position_y = 22;
+}
+
+// KypRevision is the full content of one revision.
+message KypRevision {
+  // Numeric primary key of the revision.
+  int64 revision_id = 1;
+  // Numeric primary key of the KYP.
+  int64 kyp_id = 2;
+  // KYP name (read-time join).
+  string kyp_name = 3;
+  // Revision number, starts at 0.
+  int32 rev_no = 4;
+  // Lifecycle state.
+  KypRevisionStatus status = 5;
+  // Header block.
+  KypHeader header = 6;
+  // Materials.
+  repeated KypMaterial materials = 7;
+  // Process steps.
+  repeated KypStep steps = 8;
+  // Final/packing node.
+  KypPacking packing = 9;
+  // Free-text notes of the revision.
+  string notes = 10;
+  // Release timestamp (ISO 8601). Empty while DRAFT.
+  string released_at = 11;
+  // User who released the revision. Empty while DRAFT.
+  string released_by = 12;
+  // Audit metadata of the revision.
+  common.v1.AuditInfo audit = 16;
+}
+
+// =============================================================================
+// WRITE DATA (shared by Create/Save requests)
+// =============================================================================
+
+// KypHeaderData is the writable header block.
+message KypHeaderData {
+  // Classification code from KypMasterService. Empty = none.
+  string classification_code = 1 [(buf.validate.field).string.max_len = 30];
+  // Development date (YYYY-MM-DD). Empty = none.
+  string development_date = 2 [(buf.validate.field).string.pattern = "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$"];
+  // Product description (max 200 chars).
+  string product_description = 3 [(buf.validate.field).string.max_len = 200];
+  // Product description display, free text (max 200 chars, PRD K7).
+  string product_desc_display = 4 [(buf.validate.field).string.max_len = 200];
+  // SR.No, free text (max 100 chars, PRD K7).
+  string sr_no = 5 [(buf.validate.field).string.max_len = 100];
+  // Customer code from the finance customer master. Empty = free text or none.
+  string customer_code = 6 [(buf.validate.field).string.max_len = 50];
+  // Typed customer name, used only when customer_code is empty. When customer_code
+  // is set the server snapshots the master name (KD-08).
+  string customer_name = 7 [(buf.validate.field).string.max_len = 200];
+}
+
+// KypMaterialData is one writable material.
+message KypMaterialData {
+  // Key unique within the revision (letters, digits, "_" and "-").
+  string ref_key = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+    pattern: "^[A-Za-z0-9_-]+$"
+  }];
+  // Raw material group number (1-50).
+  int32 group_no = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 50
+  }];
+  // Material type code from KypMasterService.
+  string material_type_code = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+  }];
+  // Suitable line (max 100 chars).
+  string suitable_line = 4 [(buf.validate.field).string.max_len = 100];
+  // Denier (0 = not set).
+  int32 denier = 5 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 100000
+  }];
+  // Filament count (0 = not set).
+  int32 filament = 6 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 100000
+  }];
+  // Luster / type of tex (max 100 chars).
+  string luster = 7 [(buf.validate.field).string.max_len = 100];
+  // Shade name (max 100 chars).
+  string shade_name = 8 [(buf.validate.field).string.max_len = 100];
+  // Cross section (max 100 chars).
+  string cross_section = 9 [(buf.validate.field).string.max_len = 100];
+  // Trial code (max 50 chars).
+  string trial_code = 10 [(buf.validate.field).string.max_len = 50];
+  // Item code (max 50 chars).
+  string item_code = 11 [(buf.validate.field).string.max_len = 50];
+  // Display order within the revision.
+  int32 sort_order = 12 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 10000
+  }];
+  // Flow chart node X position.
+  double position_x = 21 [(buf.validate.field).double.finite = true];
+  // Flow chart node Y position.
+  double position_y = 22 [(buf.validate.field).double.finite = true];
+}
+
+// KypStepSourceData is one writable step input.
+message KypStepSourceData {
+  // What the input points at. Required (not UNSPECIFIED).
+  KypSourceType source_type = 1 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // ref_key of the material or label of the step, depending on source_type.
+  string source_ref = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+  }];
+  // TOP/BOTTOM position (UNSPECIFIED = none).
+  KypInputPosition position = 3 [(buf.validate.field).enum.defined_only = true];
+  // Number of ends per creel (1-999).
+  int32 ends = 4 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 999
+  }];
+  // Display order within the step.
+  int32 sort_order = 5 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 1000
+  }];
+}
+
+// KypStepMachineData is one machine used by a step.
+message KypStepMachineData {
+  // Machine UUID (mst_machine.mc_id).
+  string machine_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// KypStepParamData is one writable parameter row.
+message KypStepParamData {
+  // Parameter label (1-100 chars).
+  string label = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  // Value as text (max 200 chars).
+  string value = 2 [(buf.validate.field).string.max_len = 200];
+  // Unit (max 30 chars).
+  string unit = 3 [(buf.validate.field).string.max_len = 30];
+  // Display order within the step.
+  int32 sort_order = 4 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 1000
+  }];
+}
+
+// KypStepData is one writable process step.
+message KypStepData {
+  // Label unique within the revision (A, B, B1, ...; upper-case, max 10 chars).
+  string label = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 10
+    pattern: "^[A-Z][A-Z0-9]*$"
+  }];
+  // Process type code from KypMasterService.
+  string process_type_code = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 30
+  }];
+  // Display order within the revision.
+  int32 sort_order = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 10000
+  }];
+  // Output specification text (max 500 chars).
+  string output_text = 4 [(buf.validate.field).string.max_len = 500];
+  // Twist per metre as a decimal string (empty = none).
+  string tpm = 5 [(buf.validate.field).string.pattern = "^$|^[0-9]{1,6}(\\.[0-9]{1,4})?$"];
+  // Twist direction.
+  KypTwistDirection twist_direction = 6 [(buf.validate.field).enum.defined_only = true];
+  // Free-text note (max 1000 chars).
+  string notes = 7 [(buf.validate.field).string.max_len = 1000];
+  // Inputs (max 20).
+  repeated KypStepSourceData inputs = 8 [(buf.validate.field).repeated.max_items = 20];
+  // Machines used (max 10).
+  repeated KypStepMachineData machines = 9 [(buf.validate.field).repeated.max_items = 10];
+  // Parameters (max 50).
+  repeated KypStepParamData params = 10 [(buf.validate.field).repeated.max_items = 50];
+  // Flow chart node X position.
+  double position_x = 21 [(buf.validate.field).double.finite = true];
+  // Flow chart node Y position.
+  double position_y = 22 [(buf.validate.field).double.finite = true];
+}
+
+// KypPackingData is the writable final/packing node.
+message KypPackingData {
+  // Final description (max 200 chars).
+  string final_description = 1 [(buf.validate.field).string.max_len = 200];
+  // Packing weight in kg as a decimal string (empty = none).
+  string packing_weight_kg = 2 [(buf.validate.field).string.pattern = "^$|^[0-9]{1,6}(\\.[0-9]{1,3})?$"];
+  // Flow chart node X position.
+  double position_x = 21 [(buf.validate.field).double.finite = true];
+  // Flow chart node Y position.
+  double position_y = 22 [(buf.validate.field).double.finite = true];
+}
+
+// =============================================================================
+// REQUESTS / RESPONSES
+// =============================================================================
+
+// ListKypsRequest lists KYPs with their latest revision summary (PRD F2.5).
+message ListKypsRequest {
+  // Page number (>= 1).
+  int32 page = 1 [(buf.validate.field).int32.gte = 1];
+  // Page size (1-100).
+  int32 page_size = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+  // Search by KYP name or product description (max 100 chars).
+  string search = 3 [(buf.validate.field).string.max_len = 100];
+  // Filter by classification code of the newest revision. Empty = all.
+  string classification_code = 4 [(buf.validate.field).string.max_len = 30];
+  // Filter by status of the newest revision. UNSPECIFIED = all.
+  KypRevisionStatus status = 5 [(buf.validate.field).enum.defined_only = true];
+  // Filter by customer code or (partial) customer name of the newest revision. Empty = all.
+  string customer = 6 [(buf.validate.field).string.max_len = 100];
+  // Sort field.
+  string sort_by = 7 [(buf.validate.field).string = {
+    in: [
+      "",
+      "name",
+      "classification",
+      "customer",
+      "status",
+      "created_at",
+      "updated_at"
+    ]
+  }];
+  // Sort direction.
+  string sort_order = 8 [(buf.validate.field).string = {
+    in: [
+      "",
+      "asc",
+      "desc"
+    ]
+  }];
+}
+
+// ListKypsResponse is the response for listing KYPs.
+message ListKypsResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // Matching KYPs.
+  repeated Kyp data = 2;
+  // Pagination metadata.
+  common.v1.PaginationResponse pagination = 3;
+}
+
+// GetKypRequest fetches one KYP with its revision history.
+message GetKypRequest {
+  // Numeric primary key of the KYP.
+  int64 kyp_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// GetKypResponse is the response for fetching a KYP.
+message GetKypResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // The KYP head.
+  Kyp data = 2;
+  // Revision history, newest first.
+  repeated KypRevisionSummary revisions = 3;
+}
+
+// CreateKypRequest creates a KYP with an empty DRAFT revision 0.
+message CreateKypRequest {
+  // Unique KYP name (1-100 chars, e.g. HELIOS-2).
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  // Header of the initial DRAFT revision.
+  KypHeaderData header = 2 [(buf.validate.field).required = true];
+}
+
+// CreateKypResponse is the response for creating a KYP.
+message CreateKypResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // The created KYP.
+  Kyp data = 2;
+  // The initial DRAFT revision (rev_no 0).
+  KypRevision revision = 3;
+}
+
+// GetRevisionRequest fetches the full content of one revision.
+message GetRevisionRequest {
+  // Numeric primary key of the KYP.
+  int64 kyp_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Revision number (>= 0).
+  int32 rev_no = 2 [(buf.validate.field).int32.gte = 0];
+}
+
+// GetRevisionResponse is the response for fetching a revision.
+message GetRevisionResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // The revision with its full graph.
+  KypRevision data = 2;
+}
+
+// SaveRevisionRequest replaces the whole content of a DRAFT revision in one
+// transaction (KD-03). Fails when the revision is not DRAFT or the graph is invalid
+// (cycle, unknown reference, duplicate label/ref_key, not exactly one final step).
+message SaveRevisionRequest {
+  // Numeric primary key of the KYP.
+  int64 kyp_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Revision number (>= 0). Must be the DRAFT revision.
+  int32 rev_no = 2 [(buf.validate.field).int32.gte = 0];
+  // Header block.
+  KypHeaderData header = 3 [(buf.validate.field).required = true];
+  // Materials (max 100).
+  repeated KypMaterialData materials = 4 [(buf.validate.field).repeated.max_items = 100];
+  // Process steps (max 100).
+  repeated KypStepData steps = 5 [(buf.validate.field).repeated.max_items = 100];
+  // Final/packing node.
+  KypPackingData packing = 6 [(buf.validate.field).required = true];
+  // Free-text notes of the revision (max 2000 chars).
+  string notes = 7 [(buf.validate.field).string.max_len = 2000];
+}
+
+// SaveRevisionResponse is the response for saving a revision.
+message SaveRevisionResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // The saved revision, including response-only fields.
+  KypRevision data = 2;
+}
+
+// ReleaseRevisionRequest releases the DRAFT revision; the previous RELEASED
+// revision becomes SUPERSEDED in the same transaction (KD-03).
+message ReleaseRevisionRequest {
+  // Numeric primary key of the KYP.
+  int64 kyp_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Revision number (>= 0). Must be the DRAFT revision.
+  int32 rev_no = 2 [(buf.validate.field).int32.gte = 0];
+}
+
+// ReleaseRevisionResponse is the response for releasing a revision.
+message ReleaseRevisionResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // The released revision.
+  KypRevision data = 2;
+}
+
+// CreateRevisionRequest copies the newest RELEASED revision into a new DRAFT
+// revision (PRD F2.3). Fails when the KYP already has a DRAFT.
+message CreateRevisionRequest {
+  // Numeric primary key of the KYP.
+  int64 kyp_id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+// CreateRevisionResponse is the response for creating a revision.
+message CreateRevisionResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // The new DRAFT revision.
+  KypRevision data = 2;
+}
+
+// DuplicateKypRequest copies a revision into a brand-new KYP (PRD F2.4).
+message DuplicateKypRequest {
+  // Numeric primary key of the source KYP.
+  int64 kyp_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Revision to copy (>= 0; rev_no starts at 0). Unset = the newest RELEASED revision,
+  // falling back to the newest revision.
+  optional int32 source_rev_no = 2 [(buf.validate.field).int32.gte = 0];
+  // Name of the new KYP (1-100 chars, must be unique).
+  string new_name = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  // Optional note about the origin (max 500 chars).
+  string note = 4 [(buf.validate.field).string.max_len = 500];
+}
+
+// DuplicateKypResponse is the response for duplicating a KYP.
+message DuplicateKypResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // The new KYP.
+  Kyp data = 2;
+  // Its DRAFT revision (rev_no 0).
+  KypRevision revision = 3;
+}
+
+// DeleteDraftRevisionRequest deletes a DRAFT revision. RELEASED and SUPERSEDED
+// revisions cannot be deleted. When the DRAFT is the only revision of the KYP the
+// server also removes the KYP head.
+message DeleteDraftRevisionRequest {
+  // Numeric primary key of the KYP.
+  int64 kyp_id = 1 [(buf.validate.field).int64.gt = 0];
+  // Revision number (>= 0). Must be the DRAFT revision.
+  int32 rev_no = 2 [(buf.validate.field).int32.gte = 0];
+}
+
+// DeleteDraftRevisionResponse is the response for deleting a DRAFT revision.
+message DeleteDraftRevisionResponse {
+  // Standard response metadata.
+  common.v1.BaseResponse base = 1;
+  // True when the KYP head was removed as well (the DRAFT was its only revision).
+  bool kyp_deleted = 2;
+}
+
+// =============================================================================
+// SERVICE
+// =============================================================================
+
+// KypService manages KYP documents and their revisions.
+service KypService {
+  // ListKyps lists KYPs with search, filters, and pagination.
+  rpc ListKyps(ListKypsRequest) returns (ListKypsResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/kyps"};
+  }
+  // GetKyp retrieves a KYP with its revision history.
+  rpc GetKyp(GetKypRequest) returns (GetKypResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/kyps/{kyp_id}"};
+  }
+  // CreateKyp creates a KYP with an empty DRAFT revision 0.
+  rpc CreateKyp(CreateKypRequest) returns (CreateKypResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/kyps"
+      body: "*"
+    };
+  }
+  // GetRevision retrieves the full content of one revision.
+  rpc GetRevision(GetRevisionRequest) returns (GetRevisionResponse) {
+    option (google.api.http) = {get: "/api/v1/finance/kyps/{kyp_id}/revisions/{rev_no}"};
+  }
+  // SaveRevision replaces the whole content of a DRAFT revision.
+  rpc SaveRevision(SaveRevisionRequest) returns (SaveRevisionResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/finance/kyps/{kyp_id}/revisions/{rev_no}"
+      body: "*"
+    };
+  }
+  // ReleaseRevision releases the DRAFT revision (previous RELEASED becomes SUPERSEDED).
+  rpc ReleaseRevision(ReleaseRevisionRequest) returns (ReleaseRevisionResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/kyps/{kyp_id}/revisions/{rev_no}/release"
+      body: "*"
+    };
+  }
+  // CreateRevision copies the newest RELEASED revision into a new DRAFT.
+  rpc CreateRevision(CreateRevisionRequest) returns (CreateRevisionResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/kyps/{kyp_id}/revisions"
+      body: "*"
+    };
+  }
+  // DuplicateKyp copies a revision into a brand-new KYP.
+  rpc DuplicateKyp(DuplicateKypRequest) returns (DuplicateKypResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/kyps/{kyp_id}/duplicate"
+      body: "*"
+    };
+  }
+  // DeleteDraftRevision deletes a DRAFT revision.
+  rpc DeleteDraftRevision(DeleteDraftRevisionRequest) returns (DeleteDraftRevisionResponse) {
+    option (google.api.http) = {delete: "/api/v1/finance/kyps/{kyp_id}/revisions/{rev_no}"};
+  }
+}
