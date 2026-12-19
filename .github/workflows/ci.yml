@@ -14,22 +14,23 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GO_VERSION: '1.24'
+  GO_VERSION: '1.26'  # matches goapps-backend/gen go.mod; setup-go v7 sets GOTOOLCHAIN=local
 
 jobs:
   lint-and-check:
     name: Lint & Breaking Changes
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0  # Required for breaking change detection
 
       - name: Setup Buf
-        uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1
+        uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
         with:
           # Pinned to the action default actually in use; TS output (bundled google/protobuf/*.ts) depends on buf version.
           version: "1.50.0"
+          setup_only: true
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Lint proto files
@@ -55,7 +56,7 @@ jobs:
     # happens to have installed (see Makefile for the pinned versions).
     steps:
       - name: Checkout proto repo
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: goapps-shared-proto
 
@@ -89,7 +90,7 @@ jobs:
       # repo must be checked out as a SIBLING directory or the diff would be
       # taken against an empty tree and always pass.
       - name: Checkout backend repo (codegen output target)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ steps.pair_be.outputs.repository }}
           path: goapps-backend
@@ -97,15 +98,17 @@ jobs:
           persist-credentials: false
 
       - name: Setup Go
-        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: goapps-backend/gen/go.sum
 
       - name: Setup Buf
-        uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1
+        uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
         with:
           # Pinned to the action default actually in use; TS output (bundled google/protobuf/*.ts) depends on buf version.
           version: "1.50.0"
+          setup_only: true
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install pinned protoc plugins
@@ -154,7 +157,7 @@ jobs:
     # ts-proto + its deps come from the frontend package-lock (the source of truth).
     steps:
       - name: Checkout proto repo
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: goapps-shared-proto
 
@@ -186,7 +189,7 @@ jobs:
 
       # gen-ts.sh writes to ../goapps-frontend, so check it out as a SIBLING.
       - name: Checkout frontend repo (codegen output target)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ steps.pair_fe.outputs.repository }}
           path: goapps-frontend
@@ -194,17 +197,18 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: goapps-frontend/package-lock.json
 
       - name: Setup Buf
-        uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1
+        uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
         with:
           # Pinned to the action default actually in use; TS output (bundled google/protobuf/*.ts) depends on buf version.
           version: "1.50.0"
+          setup_only: true
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
       # Full lockfile install: ts-proto's transitive deps (ts-poet, @bufbuild/protobuf)
