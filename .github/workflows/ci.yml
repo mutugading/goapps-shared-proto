@@ -21,7 +21,7 @@ jobs:
     name: Lint & Breaking Changes
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0  # Required for breaking change detection
 
@@ -55,7 +55,7 @@ jobs:
     # happens to have installed (see Makefile for the pinned versions).
     steps:
       - name: Checkout proto repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: goapps-shared-proto
 
@@ -89,7 +89,7 @@ jobs:
       # repo must be checked out as a SIBLING directory or the diff would be
       # taken against an empty tree and always pass.
       - name: Checkout backend repo (codegen output target)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: ${{ steps.pair_be.outputs.repository }}
           path: goapps-backend
@@ -97,7 +97,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: ${{ env.GO_VERSION }}
 
@@ -154,7 +154,7 @@ jobs:
     # ts-proto + its deps come from the frontend package-lock (the source of truth).
     steps:
       - name: Checkout proto repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: goapps-shared-proto
 
@@ -186,7 +186,7 @@ jobs:
 
       # gen-ts.sh writes to ../goapps-frontend, so check it out as a SIBLING.
       - name: Checkout frontend repo (codegen output target)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: ${{ steps.pair_fe.outputs.repository }}
           path: goapps-frontend
