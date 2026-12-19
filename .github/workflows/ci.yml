@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GO_VERSION: '1.24'
+  GO_VERSION: '1.26'  # matches goapps-backend/gen go.mod; setup-go v7 sets GOTOOLCHAIN=local
 
 jobs:
   lint-and-check:
