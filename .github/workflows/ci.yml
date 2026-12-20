@@ -9,23 +9,28 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
-  GO_VERSION: '1.24'
+  GO_VERSION: '1.26'  # matches goapps-backend/gen go.mod; setup-go v7 sets GOTOOLCHAIN=local
 
 jobs:
   lint-and-check:
     name: Lint & Breaking Changes
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0  # Required for breaking change detection
 
       - name: Setup Buf
-        uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1
+        uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
         with:
           # Pinned to the action default actually in use; TS output (bundled google/protobuf/*.ts) depends on buf version.
           version: "1.50.0"
+          setup_only: true
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Lint proto files
@@ -43,36 +48,67 @@ jobs:
   generate-diff:
     name: Generate Diff Check
     runs-on: ubuntu-latest
+    # main may legitimately be ahead of BE main between merges; only PRs gate.
+    continue-on-error: ${{ github.event_name != 'pull_request' }}
     # Guards against codegen drift: regenerates Go code with the PINNED plugin
     # versions and fails if the result differs from what goapps-backend has
     # committed. Without this, output depends on whatever each developer
     # happens to have installed (see Makefile for the pinned versions).
     steps:
       - name: Checkout proto repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: goapps-shared-proto
+
+      # Pair with the same-named branch PR in goapps-backend (fork convention) so the
+      # diff is taken against the PR that carries the regenerated output.
+      # PR-controlled values go through env:, never straight into run:.
+      - name: Find paired goapps-backend PR
+        id: pair_be
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.head_ref }}
+          OWNER: ${{ github.event.pull_request.head.repo.owner.login }}
+        run: |
+          repository=mutugading/goapps-backend; ref=main
+          if [ "$EVENT" = pull_request ]; then
+            hit=$(gh pr list -R mutugading/goapps-backend --state open --head "$BRANCH" \
+              --json number,url,headRepository,headRepositoryOwner \
+              | jq -c --arg o "$OWNER" '[.[] | select(.headRepositoryOwner.login == $o)][0] // empty') || hit=
+            if [ -n "$hit" ]; then
+              repository=$(jq -r .headRepository.nameWithOwner <<<"$hit")
+              ref=$BRANCH
+              echo "Using paired PR $(jq -r .url <<<"$hit") ($repository@$ref)"
+            else
+              echo "No open paired PR for branch '$BRANCH' by '$OWNER'; falling back to $repository@main"
+            fi
+          fi
+          { echo "repository=$repository"; echo "ref=$ref"; } >> "$GITHUB_OUTPUT"
 
       # buf.gen.yaml writes Go output to ../goapps-backend/gen, so the backend
       # repo must be checked out as a SIBLING directory or the diff would be
       # taken against an empty tree and always pass.
       - name: Checkout backend repo (codegen output target)
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: mutugading/goapps-backend
+          repository: ${{ steps.pair_be.outputs.repository }}
           path: goapps-backend
-          ref: main
+          ref: ${{ steps.pair_be.outputs.ref }}
+          persist-credentials: false
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: goapps-backend/gen/go.sum
 
       - name: Setup Buf
-        uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1
+        uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
         with:
           # Pinned to the action default actually in use; TS output (bundled google/protobuf/*.ts) depends on buf version.
           version: "1.50.0"
+          setup_only: true
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install pinned protoc plugins
@@ -99,6 +135,8 @@ jobs:
               echo "   version other than the ones pinned in \`Makefile\`."
               echo "2. **Pending regeneration** — this PR changes \`.proto\` files and"
               echo "   \`goapps-backend\` has not regenerated + committed \`gen/\` yet."
+              echo "   Push a branch with the SAME NAME to goapps-backend and open a PR"
+              echo "   (CI diffs against it), or merge the regenerated gen first."
               echo ""
               echo '```diff'
               git --no-pager diff --stat -- gen/
@@ -114,34 +152,63 @@ jobs:
   generate-diff-ts:
     name: Generate Diff Check (TypeScript)
     runs-on: ubuntu-latest
+    continue-on-error: ${{ github.event_name != 'pull_request' }}
     # Same idea as generate-diff, for ts-proto output in goapps-frontend.
     # ts-proto + its deps come from the frontend package-lock (the source of truth).
     steps:
       - name: Checkout proto repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: goapps-shared-proto
 
+      # Pair with the same-named branch PR in goapps-frontend (fork convention) so the
+      # diff is taken against the PR that carries the regenerated output.
+      # PR-controlled values go through env:, never straight into run:.
+      - name: Find paired goapps-frontend PR
+        id: pair_fe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.head_ref }}
+          OWNER: ${{ github.event.pull_request.head.repo.owner.login }}
+        run: |
+          repository=mutugading/goapps-frontend; ref=main
+          if [ "$EVENT" = pull_request ]; then
+            hit=$(gh pr list -R mutugading/goapps-frontend --state open --head "$BRANCH" \
+              --json number,url,headRepository,headRepositoryOwner \
+              | jq -c --arg o "$OWNER" '[.[] | select(.headRepositoryOwner.login == $o)][0] // empty') || hit=
+            if [ -n "$hit" ]; then
+              repository=$(jq -r .headRepository.nameWithOwner <<<"$hit")
+              ref=$BRANCH
+              echo "Using paired PR $(jq -r .url <<<"$hit") ($repository@$ref)"
+            else
+              echo "No open paired PR for branch '$BRANCH' by '$OWNER'; falling back to $repository@main"
+            fi
+          fi
+          { echo "repository=$repository"; echo "ref=$ref"; } >> "$GITHUB_OUTPUT"
+
       # gen-ts.sh writes to ../goapps-frontend, so check it out as a SIBLING.
       - name: Checkout frontend repo (codegen output target)
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: mutugading/goapps-frontend
+          repository: ${{ steps.pair_fe.outputs.repository }}
           path: goapps-frontend
-          ref: main
+          ref: ${{ steps.pair_fe.outputs.ref }}
+          persist-credentials: false
 
       - name: Setup Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: goapps-frontend/package-lock.json
 
       - name: Setup Buf
-        uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1
+        uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
         with:
           # Pinned to the action default actually in use; TS output (bundled google/protobuf/*.ts) depends on buf version.
           version: "1.50.0"
+          setup_only: true
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
       # Full lockfile install: ts-proto's transitive deps (ts-poet, @bufbuild/protobuf)
@@ -164,6 +231,8 @@ jobs:
               echo ""
               echo "Regenerating with \`scripts/gen-ts.sh\` differs from"
               echo "\`goapps-frontend@main:src/types/generated/\`. Regenerate and commit it in the frontend."
+              echo "Push a branch with the SAME NAME to goapps-frontend and open a PR"
+              echo "(CI diffs against it), or merge the regenerated gen first."
               echo ""
               echo '```diff'
               git --no-pager diff --stat -- src/types/generated
