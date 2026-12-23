@@ -48,6 +48,9 @@ message CostProductMaster {
   string effective_rm_ratio_mode = 29;
   // Fixed-cost floor per kg (migration 000615): unset = auto (machine default), 0 = off, > 0 = floor.
   optional double fixcost_min_threshold = 30;
+  // Item code for display, from the ORION_ITEM param; read-only. Empty when the param has no value,
+  // except MB products, which fall back to erp_item_code. erp_item_code stays the ERP link key.
+  string item_code = 31;
 }
 
 // =============================================================================
