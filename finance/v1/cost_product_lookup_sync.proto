@@ -57,6 +57,20 @@ message LookupSyncProductFilter {
       "inactive"
     ]
   }];
+  // Unioned with shade_code (empty = no filter).
+  repeated string shade_codes = 5 [(buf.validate.field).repeated = {
+    max_items: 200
+    items: {
+      string: {max_len: 50}
+    }
+  }];
+  // GROUP raw materials on the product's own route (empty = no filter).
+  repeated string rm_group_codes = 6 [(buf.validate.field).repeated = {
+    max_items: 200
+    items: {
+      string: {max_len: 50}
+    }
+  }];
 }
 
 // LookupSyncScope selects which products (and which lookup triggers on them)

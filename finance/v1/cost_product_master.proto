@@ -214,7 +214,7 @@ message UnlockCostProductMasterResponse {
 // =============================================================================
 
 message ListCostProductMastersRequest {
-  string search = 1 [(buf.validate.field).string.max_len = 200]; // matches product_code OR product_name OR erp_item_code OR oracle sys id (flex_02)
+  string search = 1 [(buf.validate.field).string.max_len = 200]; // matches product code, name, item code, oracle sys id (flex_02), shade code or shade name
   int32 product_type_id = 2;
   string shade_code = 3 [(buf.validate.field).string.max_len = 50];
   string active_filter = 4 [(buf.validate.field).string = {
@@ -250,6 +250,21 @@ message ListCostProductMastersRequest {
     ]
   }];
   repeated int32 product_type_ids = 8; // additional type filter, unioned with product_type_id
+  // Shade code multi-select filter, unioned with shade_code (empty = no filter).
+  repeated string shade_codes = 9 [(buf.validate.field).repeated = {
+    max_items: 200
+    items: {
+      string: {max_len: 50}
+    }
+  }];
+  // RM group multi-select filter (empty = no filter). A product matches when a
+  // GROUP raw material on its own route uses one of these group codes.
+  repeated string rm_group_codes = 10 [(buf.validate.field).repeated = {
+    max_items: 200
+    items: {
+      string: {max_len: 50}
+    }
+  }];
 }
 
 message ListCostProductMastersResponse {
