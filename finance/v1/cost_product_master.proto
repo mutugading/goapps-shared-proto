@@ -341,6 +341,31 @@ message DuplicateProductResponse {
   string new_product_code = 3;
 }
 
+// CopyProductParamsRequest copies params from source_product_sys_id onto product_sys_id (the target).
+message CopyProductParamsRequest {
+  int64 product_sys_id = 1 [(buf.validate.field).int64.gte = 1];
+  int64 source_product_sys_id = 2 [(buf.validate.field).int64.gte = 1];
+}
+
+// CopyProductParamsResponse reports how many params and values were written on the target.
+message CopyProductParamsResponse {
+  common.v1.BaseResponse base = 1;
+  int32 applicable_count = 2;
+  int32 value_count = 3;
+  // Param codes left untouched on the target (item code; MB params when the shades differ).
+  repeated string skipped_param_codes = 4;
+}
+
+// DeleteCostProductMasterRequest identifies the product to delete permanently.
+message DeleteCostProductMasterRequest {
+  int64 product_sys_id = 1 [(buf.validate.field).int64.gte = 1];
+}
+
+// DeleteCostProductMasterResponse is the result of a permanent delete.
+message DeleteCostProductMasterResponse {
+  common.v1.BaseResponse base = 1;
+}
+
 // RMDenierOverride is a per-product denier override for one RM (product or group).
 message RMDenierOverride {
   int64 id = 1;
@@ -506,6 +531,23 @@ service CostProductMasterService {
   rpc DuplicateProduct(DuplicateProductRequest) returns (DuplicateProductResponse) {
     option (google.api.http) = {
       post: "/api/v1/finance/cost-product-master/{product_sys_id}/duplicate"
+      body: "*"
+    };
+  }
+
+  // CopyProductParams copies applicable params and values from another product onto an existing product.
+  rpc CopyProductParams(CopyProductParamsRequest) returns (CopyProductParamsResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/cost-product-master/{product_sys_id}/copy-params"
+      body: "*"
+    };
+  }
+
+  // DeleteCostProductMaster permanently deletes a product that has no cost history and is not used elsewhere.
+  // Products that are in use must be deactivated instead.
+  rpc DeleteCostProductMaster(DeleteCostProductMasterRequest) returns (DeleteCostProductMasterResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/finance/cost-product-master/{product_sys_id}/delete"
       body: "*"
     };
   }
